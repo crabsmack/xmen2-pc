@@ -145,6 +145,11 @@ XMEN2_EXPORT_SELFTEST=1 (or a global's name)   # negative test: one byte of the 
 XMEN2_FIBER_ANYWHERE=1   # XMen2Native: the game's fiber stack where the OS puts it, not XM_FIBER_BASE
 #   the check for stale-stack reads, which the fixed place makes repeatable (NOTES "scene42"): two runs
 #   of a case must give equal game rows. No state-file loads with it set.
+Played runs' log (platform/native/diag.cpp, NOTES "Diagnostics"; headless runs print nothing new): `[diag]`
+build/system/GPU/displays/options header, `[event] T s, frame F: ...` lines, a `[diag]` timing summary every
+5 min and at exit, the counters line's "host". A double-click's log goes to xmen2.log beside the exe
+(XMEN2_LOG=FILE forces it); packages carry build.txt (version + commit). A player's crash stack:
+uv run tools/crashsym.py PLAYER.log [--map MAP]   # names XMen2.exe+0x... frames from a build of the log's commit
 XMEN2_PRESENT_TRACE=FILE (played run) + uv run tools/presenttrace.py FILE [--display-hz H]
 #   frame pacing: what each display refresh showed (judder, dropped pictures, timer lateness);
 #   XMEN2_FULLSCREEN=1 starts fullscreen. NOTES "Present trace"

@@ -3199,6 +3199,75 @@ written is a model of the chip.
   the launcher with that ROM. Not checked: RecompLauncher itself (its Developer tab's "Add a build"
   reads a local folder; nobody here has run it).
 
+## Diagnostics: what a played run's log says (2026-12-01)
+
+- **Why.** A RecompLauncher report (v1.6.0, Windows 11, a 4K display at 60 Hz and 250%) said "a
+  bug in the background sound and FPS drops". Its log ruled things out (no `[AUDIO-DELIVERY]`
+  underrun lines in 87 minutes, 0 dropped samples: the game kept its speed) but couldn't confirm
+  or place either complaint: the counters line has nothing on frame timing, no build, no GPU, no
+  order of events. GitHub reporters (issue #7, "5 to 8 fps") had no log at all: a double-click's
+  console is let go, and stderr with it. The user (2026-12-01): "let's take the opportunity to
+  improve our logs (broadly) so we can better diagnose issues".
+- **What a played run prints now** (`platform/native/diag.cpp`; played runs only: `diag_open` from
+  `host_open`, so headless and harness runs print and count nothing new):
+  - Header: `[diag] build <version> <commit>; started <UTC>` (from `build.txt`, which
+    `xmen2check.py package` writes beside the program: `git describe` and the full SHA; a file so the
+    runners stay reproducible; a build without it says `dev build`), `[diag] system` (OS and build,
+    Wine/Proton when under it, CPU name and threads, RAM, power: battery or plugged in), `[diag] SDL`
+    (version, video driver, renderer, the GPU the renderer draws on with its driver version and
+    VRAM: DXGI on Windows, GL_RENDERER on Linux; a hybrid-graphics PC drawing on its integrated GPU shows here), sound
+    driver and device count, displays (mode, rate, DPI) and the window (mode, size, drawn size,
+    display), and the options in force.
+  - `[event] T s, frame F: ...`: each screen (the scene names of `ws_screen_now`), focus lost and
+    gained, minimized, restored, resized (once it settles), moved to another display, F11 and the
+    window after it, F4/F8/F9/F10 with the options after, F5-F7, rewind held and let go, a graphics
+    device reset or render-target loss and the renderer's remake, a sound output device removed or
+    added, displays connected or changed, `pacing=display`'s held presents, a frame over 250 ms late
+    (its logic and draw times), the quit and why. 500 lines, then every 100th.
+  - `[diag] at T s, last 300 s, ...` every 5 minutes, and `[diag] end: ...` at exit: speed (game
+    frames against the wall clock, netplay holds and the wait screen left out), late frames (an
+    interval over 1.5 NTSC frames) and frames lost, stalls (100 ms+), the worst and its frame, the
+    game's logic time per frame (p50/p99/max: from the last frame's pacing to this frame's end), the
+    draw time (drawing and SDL_RenderPresent), how late the pacing waits woke (the OS's timer, a busy
+    machine), sound underruns and drops and the ring's lowest fill, and the power. The summary
+    survives a crash or a kill, which the counters line doesn't.
+  - The counters line's `"host"`: the same totals, events, focus losses, minimizes, device resets,
+    sound devices removed, and the 8 worst frames `[frame, ms, seconds, screen]`.
+  - A crash: after the stack, `[crash] played T s, frame F, screen S, ...` (`xm_set_crash_note` in
+    crash_win.cpp). Linux had no crash report at all: a fatal signal now prints the signal, glibc's
+    backtrace and the note, then dies of it.
+  - `xmen2.log`: when the log has nowhere to go (Windows: the double-click's console let go; Linux:
+    stderr closed or /dev/null), it goes to xmen2.log beside the program, the run before's kept as
+    xmen2.prev.log. `XMEN2_LOG=FILE` writes it to FILE whatever stderr is (the check). RecompLauncher
+    and terminals keep stderr as before.
+- **Nothing personal:** no paths (the log file's name only), no user, audio-device or display
+  names (a Bluetooth headset's name can be its owner's); only hardware product names and numbers.
+- **Where the log goes, by how the game was started** (host_sdl.cpp `host_detach_lone_console`):
+  stderr that was the lone console's (a double-click), no handle, or a hidden console's (a launcher's
+  CREATE_NO_WINDOW, stderr to NUL) goes to xmen2.log; stderr a parent redirected (RecompLauncher's
+  pipe, even with a console of its own; a terminal; mintty's pipes) stays where it was. Checked by
+  starting the runner each way from Python (CREATE_NEW_CONSOLE; the same with stderr piped;
+  CREATE_NO_WINDOW with NUL): xmen2.log, the pipe, xmen2.log (the first kept as xmen2.prev.log).
+- **Checks.** A played run (1,200 frames, F9, F11 twice, F4 pressed through `XMEN2_KEY_TEST`,
+  `XMEN2_LOG`): every header line, an event per key with the window or options after it, the
+  resizes F11 caused, the end summary and `"host"`, nothing on stderr. A crash at frame 200
+  (`XMEN2_CRASH_FRAME`) into the log file: the stack, then the note; `crashsym.py` named every frame
+  of ours from the build's map (`xm_crash_test`, `plat_frame_end`, `machine_loop`, ... `main`).
+  Headless control (`--benchmark 300`): no `[diag]` or `[event]` line, no `"host"`. Linux (WSL,
+  `native-build --wsl`, a played run on WSLg): the header (Ubuntu, llvmpipe's GL_RENDERER), events,
+  the end summary, and at a forced crash `[crash] signal 11`, glibc's frames and the note. Worker
+  gate (`gate.py --mode native`, own build dir): every runner built, the TAS's 6,000 sync points
+  equal, verify 0 mismatches; `launcher_check.py` 15/15.
+- **First thing it showed (this machine, 2026-12-01).** The played check above: 178 of 1,198
+  frames late (about 30 ms, each followed by a short one: speed 99.8%, so the timer kept the
+  average and the cadence judders), the pacing waits waking 2.4 ms late at p50 and 13.6 ms at p99
+  (14.4 max): `SDL_Delay` sleeping to the 15.6 ms system tick instead of SDL's 1 ms. The run had
+  the dummy sound driver and its window probably under the terminal, and Windows 11 doesn't
+  honour a raised timer resolution for a process that is occluded or inaudible, so this may be the
+  test's setup and not what a player sees. Open: whether players' logs show it (the "wait over"
+  numbers now say), and if they do, pacing on a high-resolution waitable timer
+  (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`), which that rule doesn't touch.
+
 ## Quick saves and rewind (2026-11-25)
 
 - **What.** A played run of XMen2Native: F5 saves to a slot, F7 loads it, F6 picks the next of 4;

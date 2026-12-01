@@ -76,6 +76,7 @@ void        main_hold_picture(void);                /* main.cpp: the picture aga
 void        present_repeat(void);                   /* present.cpp: a played frame-tick V-int's period */
 std::string options_effective_json(void);           /* {"opt": "value", ...} */
 std::string ws_counters_json(void);                 /* widescreen.cpp: the `ws` counters */
+const char *ws_screen_now(void);                    /* widescreen.cpp: the running screen's name */
 /* present.cpp (phase 6 R4): the present clock and log, high_fps's in-between frames */
 void        present_init(const char *log_path);
 bool        present_logging(void);

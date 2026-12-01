@@ -98,6 +98,13 @@ static void screen_now(void)
         fprintf(stderr, "[ws] frame %llu screen %d %s\n", (unsigned long long)machine_frame_no(), idx, s_cache_id.c_str());
 }
 
+/* the running screen's name (diag.cpp's event lines): "SentinelsD1 Exterior_1", "CerebroScreen ...", "boot" */
+const char *ws_screen_now(void)
+{
+    screen_now();
+    return s_cache_id.c_str();
+}
+
 /* the wide view's margin per side on the running screen (0 = the original 4:3) */
 static int view_margin(void)
 {

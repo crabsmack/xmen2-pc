@@ -1663,6 +1663,13 @@ Recording: --record-inputs FILE writes every frame's pads when you quit (Esc), o
 shared game, the same file on every seat). It is small, it holds no picture or sound, and the game
 can replay it exactly, so a session can be turned into video afterwards.
 
+Reporting a problem: started from this folder (a double-click), the game writes its log to
+xmen2.log here, and the run before's to xmen2.prev.log. Attach the one of the run that went wrong
+(after a crash, xmen2.prev.log once the game is started again) to a report at
+https://github.com/crabsmack/xmen2-pc/issues. It says which build, the PC's system, graphics card
+and displays, the options, and what happened when (screens, slow frames, sound), and nothing
+personal: no names or paths.
+
 Licenses of the parts it is built from: LICENSES/.
 """
 
@@ -1746,6 +1753,20 @@ def package_licenses(dest: Path, sdl: bool) -> None:
 RECOMPLAUNCHER_JSON = common.ROOT / "platform" / "native" / "recomplauncher.json"
 
 
+def package_build_txt(stage: Path) -> str:
+    """build.txt beside the program: the version and commit it was built from, which a played run's log
+    prints first (`[diag] build ...`, diag.cpp; NOTES "Diagnostics"), so a player's log names its build.
+    In a file, not the program: the runners stay byte-for-byte reproducible from their sources."""
+    def git(*args: str) -> str:
+        r = subprocess.run(["git", *args], cwd=common.ROOT, capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    sha = git("rev-parse", "HEAD") or "unknown"
+    desc = git("describe", "--tags", "--always", "--dirty") or "unknown"
+    line = f"{desc} {sha}"
+    (stage / "build.txt").write_text(line + "\n", encoding="utf-8", newline="\n")
+    return line
+
+
 def package_recomplauncher(stage: Path) -> None:
     """recomplauncher.json at the top of the package, next to the program (GitHub issue #6; NOTES
     "RecompLauncher"): RecompLauncher reads it from the release to set the game up from the player's
@@ -1800,6 +1821,7 @@ def package_linux(a) -> dict:
     readme += "\nLinux: needs SDL2 (Debian/Ubuntu: sudo apt install libsdl2-2.0-0).\n"
     (stage / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
     package_recomplauncher(stage)
+    package_build_txt(stage)
     package_licenses(stage / "LICENSES", sdl=False)
     shutil.copy2(common.ROOT / "platform" / "native" / "external" / "librashader" / "LICENSE-MPL-2.0.md",
                  stage / "LICENSES" / "librashader-LICENSE-MPL-2.0.md")
@@ -2066,6 +2088,7 @@ def cmd_package(a) -> dict:
     shutil.copy2(exe.parent / "librashader.dll", stage / "librashader.dll")
     (stage / "README.txt").write_text(PACKAGE_README.format(exe="XMen2.exe"), encoding="utf-8", newline="\r\n")
     package_recomplauncher(stage)
+    package_build_txt(stage)
     package_licenses(stage / "LICENSES", sdl=True)
     shutil.copy2(common.ROOT / "platform" / "native" / "external" / "librashader" / "LICENSE-MPL-2.0.md",
                  stage / "LICENSES" / "librashader-LICENSE-MPL-2.0.md")

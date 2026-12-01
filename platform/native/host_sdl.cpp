@@ -37,6 +37,7 @@ extern "C" {
 #include "video/genesis_bus.h"
 }
 #include "controls.h"
+#include "diag.h"
 #include "host_sdl.h"
 #include "native.h"
 #include "osd_font.h"
@@ -48,6 +49,7 @@ extern "C" {
 #include <commdlg.h>
 #include <dwmapi.h>
 #else
+#include <sys/stat.h>
 #include <sys/wait.h>
 #endif
 
@@ -56,12 +58,26 @@ extern "C" {
    start from Explorer gets a console window of its own, empty but for log lines. A played run that is
    the only process on its console (a double-click; a terminal or a script shares theirs) lets it go:
    the window closes, and what a player must know comes in message boxes (host_message, netplay's
-   failures). Output a parent redirected (pipes) is unaffected. */
-void host_detach_lone_console(void)
+   failures). Output a parent redirected (pipes) is unaffected. true: the log has nowhere to go (that
+   console let go; on Linux, stderr closed or /dev/null, as a start from a file manager), so main.cpp
+   writes it to xmen2.log (diag.cpp). */
+bool host_detach_lone_console(void)
 {
 #ifdef _WIN32
+    /* stderr redirected by the parent (RecompLauncher's pipe, a file) still goes there: only a log that
+       was the console's (or no handle at all) has nowhere to go */
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    bool none = !h || h == INVALID_HANDLE_VALUE, console = !none && GetFileType(h) == FILE_TYPE_CHAR;
     DWORD pids[2];
-    if (GetConsoleWindow() && GetConsoleProcessList(pids, 2) == 1) FreeConsole();
+    if (GetConsoleWindow() && GetConsoleProcessList(pids, 2) == 1) {
+        FreeConsole();
+        return console || none;
+    }
+    return none || (console && !GetConsoleWindow());   /* a launcher's hidden console (CREATE_NO_WINDOW) */
+#else
+    struct stat a, n;
+    if (fstat(2, &a) != 0) return true;
+    return S_ISCHR(a.st_mode) && stat("/dev/null", &n) == 0 && a.st_rdev == n.st_rdev;
 #endif
 }
 
@@ -244,6 +260,7 @@ int host_open(const char *title)
     s_disp_period = dm.refresh_rate > 0 ? (double)SDL_GetPerformanceFrequency() / dm.refresh_rate : 0;
     s_next = SDL_GetPerformanceCounter();
     ptrace_open();
+    diag_open(s_win, s_ren, s_audio);   /* the log's header: build, system, GPU, displays, options */
     return 1;
 }
 
@@ -252,7 +269,9 @@ void host_input(uint16_t pads[4])
     s_pads_osd = true;
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+        diag_sdl_event(&e);   /* the log's window, device and display events */
         if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)) {
+            diag_event("quit (%s)", e.type == SDL_QUIT ? "the window closed" : "Escape");
             audio_close();
             SDL_Quit();
             exit(0);
@@ -262,12 +281,20 @@ void host_input(uint16_t pads[4])
             bool full = !(f & SDL_WINDOW_FULLSCREEN_DESKTOP);
             SDL_SetWindowFullscreen(s_win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
             host_osd(full ? "FULLSCREEN" : "WINDOWED");
+            diag_window("F11");
         }
-        /* phase 6 R1: the two presentation options */
-        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F9 && !e.key.repeat) options_toggle_high_fps();
-        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F10 && !e.key.repeat) options_toggle_widescreen();
-        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F8 && !e.key.repeat) shader_toggle();
-        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F4 && !e.key.repeat) options_toggle_scaling();
+        /* phase 6 R1: the two presentation options; each hotkey's result goes to the log too */
+        if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+            SDL_Scancode k = e.key.keysym.scancode;
+            if (k == SDL_SCANCODE_F9) options_toggle_high_fps();
+            if (k == SDL_SCANCODE_F10) options_toggle_widescreen();
+            if (k == SDL_SCANCODE_F8) shader_toggle();
+            if (k == SDL_SCANCODE_F4) options_toggle_scaling();
+            if (k == SDL_SCANCODE_F4 || k == SDL_SCANCODE_F8 || k == SDL_SCANCODE_F9 || k == SDL_SCANCODE_F10)
+                diag_event("%s: options %s", SDL_GetScancodeName(k), options_effective_json().c_str());
+            if (k == SDL_SCANCODE_F5 || k == SDL_SCANCODE_F6 || k == SDL_SCANCODE_F7)
+                diag_event("%s (%s)", SDL_GetScancodeName(k), k == SDL_SCANCODE_F5 ? "quick save" : k == SDL_SCANCODE_F6 ? "next slot" : "quick load");
+        }
         /* quick saves (rewind.cpp): F5 save, F6 the next slot, F7 load; Rewind held (controls.cpp, by
            default Backspace and a controller's left trigger) rewinds (below) */
         if (e.type == SDL_KEYDOWN && !e.key.repeat &&
@@ -289,7 +316,13 @@ void host_input(uint16_t pads[4])
         pad_event(e);
     }
     for (int p = 0; p < 4; p++) pads[p] = controls_mask(p);
-    if (rewind_on()) rewind_key_held(controls_rewind_held());
+    if (rewind_on()) {
+        static bool was;
+        bool held = controls_rewind_held();
+        if (held != was) diag_event(held ? "rewind held" : "rewind let go");
+        was = held;
+        rewind_key_held(held);
+    }
 }
 
 /* XMEN2_PAD_SELFTEST=1: the slots with SDL's virtual game controllers, headless (no window, no ROM).
@@ -658,7 +691,9 @@ void host_wait_screen(const char *const *lines, int n)
     static const char *quit_ms = getenv("XMEN2_WAIT_QUIT_MS");
     bool quit = quit_ms && *quit_ms && SDL_GetTicks64() - t0 >= (uint64_t)atoll(quit_ms);
     SDL_Event e;
+    diag_hold_all();   /* waiting for the other players: not the machine's lateness */
     while (SDL_PollEvent(&e)) {
+        diag_sdl_event(&e);
         if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)) quit = true;
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) {
             Uint32 f = SDL_GetWindowFlags(s_win);
@@ -735,10 +770,30 @@ static void ptrace_row(uint64_t pre, uint64_t post)
             fs, g_opt.high_fps);
 }
 
+static void draw_inner(const uint32_t *fb, int stride, int w, int h);
+
 static void draw(const uint32_t *fb, int stride, int w, int h)
 {
-    if ((s_rebuild || s_draw_fails >= 30) && !make_renderer()) return;
+    if (s_rebuild || s_draw_fails >= 30) {
+        static bool failing;   /* one line per streak of failed remakes, not one a frame */
+        if (!failing)
+            diag_event(s_rebuild ? "renderer made again after a device reset" : "30 draws failed in a row (%s): renderer made again",
+                       SDL_GetError());
+        if (!make_renderer()) {
+            if (!failing) diag_event("no renderer: %s", SDL_GetError());
+            failing = true;
+            return;
+        }
+        failing = false;
+    }
     if (!s_ren || !s_tex) return;
+    uint64_t t0 = SDL_GetPerformanceCounter();
+    draw_inner(fb, stride, w, h);
+    diag_draw_us((double)(SDL_GetPerformanceCounter() - t0) * 1e6 / (double)SDL_GetPerformanceFrequency());
+}
+
+static void draw_inner(const uint32_t *fb, int stride, int w, int h)
+{
     /* testing: XMEN2_OSD_TEST=N:TEXT shows TEXT at the Nth picture drawn, which goes to
        $XMEN2_DUMP_DIR/osd.bmp with it */
     static const char *osd_test = getenv("XMEN2_OSD_TEST");
@@ -839,6 +894,19 @@ static void draw(const uint32_t *fb, int stride, int w, int h)
     s_draw_fails = bad ? s_draw_fails + 1 : 0;
 }
 
+/* the pacing waits: sleep to ~1.5 ms before `due` (performance-counter ticks), spin the rest; how late
+   the wait woke (the OS's timer, a busy machine) goes to the log's "wait over" (diag.cpp) */
+static void pace_wait(double due)
+{
+    double f = (double)SDL_GetPerformanceFrequency(), now = (double)SDL_GetPerformanceCounter();
+    if (now >= due) return;
+    while ((now = (double)SDL_GetPerformanceCounter()) < due) {
+        double left_ms = (due - now) * 1000.0 / f;
+        if (left_ms > 2.0) SDL_Delay((Uint32)(left_ms - 1.5));
+    }
+    diag_wait_over_us((now - due) * 1e6 / f);
+}
+
 /* high_fps (phase 6 R4): the picture waits for its time on the present clock (us since the first
    frame); a frame more than 4 NTSC frames late moves the clock instead of hurrying. */
 void host_present_at(const uint32_t *fb, int stride, int w, int h, double t_us)
@@ -848,10 +916,7 @@ void host_present_at(const uint32_t *fb, int stride, int w, int h, double t_us)
     if (!s_at_started) { s_at_base = now - t_us * f / 1e6; s_at_started = true; }
     double due = s_at_base + t_us * f / 1e6;
     if (now > due + 4 * s_period) s_at_base += now - due;
-    while ((now = (double)SDL_GetPerformanceCounter()) < due) {
-        double left_ms = (due - now) * 1000.0 / f;
-        if (left_ms > 2.0) SDL_Delay((Uint32)(left_ms - 1.5));
-    }
+    pace_wait(due);
     s_content_us = t_us;
     s_due = (uint64_t)due;
     draw(fb, stride, w, h);
@@ -930,10 +995,7 @@ void host_present_refresh(const uint32_t *fb, int stride, int w, int h, double t
     double r = v + std::floor((due - v) / p + 0.5) * p;
     if (r < s_last_refresh + p * 0.5) r = s_last_refresh + p;
     s_last_refresh = r;
-    while ((now = (double)SDL_GetPerformanceCounter()) < r - p * 0.5) {
-        double left_ms = (r - p * 0.5 - now) * 1000.0 / f;
-        if (left_ms > 2.0) SDL_Delay((Uint32)(left_ms - 1.5));
-    }
+    pace_wait(r - p * 0.5);
     s_content_us = t_us;
     s_due = (uint64_t)r;
     uint64_t pre = SDL_GetPerformanceCounter();
@@ -943,6 +1005,8 @@ void host_present_refresh(const uint32_t *fb, int stride, int w, int h, double t
         if (!s_vsync_holds++)
             fprintf(stderr, "[native] pacing=display: the display held a present %.0f ms (a locked, hidden or minimized "
                     "window?): the timer paces, vsync tried again every 5 s\n", (double)(s_last_flip - pre) * 1e3 / f);
+        diag_event("pacing=display: the display held a present %.0f ms (hold %llu): the timer paces for 5 s",
+                   (double)(s_last_flip - pre) * 1e3 / f, (unsigned long long)s_vsync_holds);
         SDL_RenderSetVSync(s_ren, 0);
         s_vsync_off_until = s_last_flip + (uint64_t)(5 * f);
         s_next = s_last_flip + (uint64_t)s_period;   /* the timer's next frame (host_present) */
@@ -960,10 +1024,7 @@ void host_present(const uint32_t *fb, int stride, int w, int h)
     s_next += (uint64_t)s_period;
     uint64_t now = SDL_GetPerformanceCounter();
     if (now > s_next + (uint64_t)(4 * s_period)) s_next = now;
-    while ((now = SDL_GetPerformanceCounter()) < s_next) {
-        double left_ms = (double)(s_next - now) * 1000.0 / (double)SDL_GetPerformanceFrequency();
-        if (left_ms > 2.0) SDL_Delay((Uint32)(left_ms - 1.5));
-    }
+    pace_wait((double)s_next);
 }
 
 /* netplay (phase 7): the scheduler held a frame (its timesync pacing, its wait for a remote input);
@@ -971,6 +1032,7 @@ void host_present(const uint32_t *fb, int stride, int w, int h)
 void host_slip(double us)
 {
     double ticks = us * (double)SDL_GetPerformanceFrequency() / 1e6;
+    diag_hold_us(us);   /* the log's frame timing leaves the hold out */
     s_next += (uint64_t)ticks;
     s_at_base += ticks;
 }

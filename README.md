@@ -292,6 +292,15 @@ runs short of voices, and the music loses notes to the characters' parts and the
 By default (`music_voices`) the port gives the music sound chips of its own, so no note is lost,
 and plays every player's part in full, where the game thins each part with two players or more.
 
+### Reporting a problem
+
+Started with a double-click, the game writes its log to `xmen2.log` beside the program (the run
+before's goes to `xmen2.prev.log`, so after a crash it is that one). From a terminal, or from
+RecompLauncher, the log is the program's output as before. Attach it to an
+[issue](https://github.com/crabsmack/xmen2-pc/issues): it says which build, the PC's system,
+graphics card and displays, the options, and what happened when (screens, frames that came late,
+sound underruns), and nothing personal (no names or paths).
+
 ## How it was made
 
 The game was taken apart in [xmen2disasm](https://github.com/crabsmack/xmen2disasm), a

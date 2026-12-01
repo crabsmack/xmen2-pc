@@ -10,7 +10,9 @@
  * (func_01F578+0x2c)`, then `[crash]  #1 ...` per frame, unwound with the x64 unwind tables (no
  * PDB needed) and named from the linker's map ($XMEN2_CRASH_MAP, else the .map beside the
  * runner). XMEN2_CRASH_FRAME=N makes the runner fault at runner frame N (xm_crash_test): the test
- * that the report works. */
+ * that the report works. A played XMen2Native adds a note after the stack (xm_set_crash_note,
+ * diag.cpp: the frame, the screen, the time played). On Linux a fatal signal prints the same three
+ * (glibc's backtrace for the stack). */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -136,6 +138,18 @@ static void walk_guarded(const CONTEXT *c)
     }
 }
 
+static void (*s_note)(void);
+
+static void note_guarded(void)
+{
+    if (!s_note) return;
+    __try {
+        s_note();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fprintf(stderr, "[crash]  (the note faulted)\n");
+    }
+}
+
 static LONG WINAPI on_unhandled(EXCEPTION_POINTERS *e)
 {
     static volatile LONG once;
@@ -143,6 +157,7 @@ static LONG WINAPI on_unhandled(EXCEPTION_POINTERS *e)
     fprintf(stderr, "[crash] exception %08lX at %s\n", (unsigned long)e->ExceptionRecord->ExceptionCode,
             where((uint64_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress).c_str());
     walk_guarded(e->ContextRecord);
+    note_guarded();
     fflush(stderr);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -154,10 +169,54 @@ extern "C" void xm_install_crash_trace(void)
     done = true;
     SetUnhandledExceptionFilter(on_unhandled);
 }
+#elif defined(__linux__)
+/* Linux: a fatal signal prints the signal, the stack (glibc's backtrace: module+offset, named where
+   the program exports the symbol) and the note, then dies of the signal as before. */
+#include <execinfo.h>
+#include <signal.h>
+#include <unistd.h>
+
+static void (*s_note)(void);
+
+static void on_signal(int sig)
+{
+    fprintf(stderr, "[crash] signal %d (%s)\n", sig, strsignal(sig));
+    void *pcs[48];
+    int n = backtrace(pcs, 48);
+    fflush(stderr);
+    backtrace_symbols_fd(pcs, n, 2);
+    if (s_note) s_note();
+    fflush(stderr);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+extern "C" void xm_install_crash_report(void (*)(unsigned long, void *)) {}
+extern "C" void xm_install_crash_trace(void)
+{
+    static bool done;
+    if (done) return;
+    done = true;
+    static char alt[64 * 1024];   /* a stack overflow's handler needs a stack of its own */
+    stack_t ss = {};
+    ss.ss_sp = alt;
+    ss.ss_size = sizeof alt;
+    sigaltstack(&ss, nullptr);
+    struct sigaction sa = {};
+    sa.sa_handler = on_signal;
+    sa.sa_flags = SA_ONSTACK | SA_RESETHAND;
+    sigemptyset(&sa.sa_mask);
+    static const int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT };
+    for (int sig : sigs) sigaction(sig, &sa, nullptr);
+}
 #else
+static void (*s_note)(void);
 extern "C" void xm_install_crash_report(void (*)(unsigned long, void *)) {}
 extern "C" void xm_install_crash_trace(void) {}
 #endif
+
+/* a runner's last word after the stack: diag.cpp's frame, screen and time in a played run */
+extern "C" void xm_set_crash_note(void (*note)(void)) { s_note = note; }
 
 /* XMEN2_CRASH_FRAME=N: fault at runner frame N (the crash report's own test) */
 extern "C" void xm_crash_test(uint64_t frame)

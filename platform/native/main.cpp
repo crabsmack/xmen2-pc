@@ -47,6 +47,7 @@
 #include <string>
 #include <vector>
 
+#include "diag.h"
 #include "host_sdl.h"
 #include "native.h"
 #include "room.h"
@@ -471,13 +472,15 @@ static void report_counters_to(FILE *out)
     char peak[64];
     snprintf(peak, sizeof peak, ", \"fiber_stack_peak\": %llu}", (unsigned long long)machine_stack_peak());
     std::string state = state_sections_json(s_state_bytes) + peak;
+    std::string host = diag_counters_json();   /* played runs: build, frame timing, sound device (diag.cpp) */
+    if (!host.empty()) host = ", \"host\": " + host;
     /* no dispatch, no interpreter, no stand-ins: the native runner has no 68000 code to miss */
     fprintf(out, "[xmen2] counters {\"dispatch_misses\": 0, \"interp_instructions\": 0, \"stub_hits\": 0, "
                  "\"sync_points\": %llu, \"a7_min\": null, \"stack_low\": %u, \"exported\": %s, \"memory\": %s, "
-                 "\"options\": %s, \"enhance\": %s, \"state\": %s, \"session\": %s, \"mp\": %s, \"sound\": %s, \"rewind\": %s}\n",
+                 "\"options\": %s, \"enhance\": %s, \"state\": %s, \"session\": %s, \"mp\": %s, \"sound\": %s, \"rewind\": %s%s}\n",
             (unsigned long long)s_sync_rows, (unsigned)(s_stack_low & 0xFFFFFFu), exported, memory,
             options_effective_json().c_str(), enhance, state.c_str(), machine_session() ? "true" : "false",
-            players_counters_json().c_str(), sound_counters_json().c_str(), rewind_counters_json().c_str());
+            players_counters_json().c_str(), sound_counters_json().c_str(), rewind_counters_json().c_str(), host.c_str());
     fflush(out);
 }
 
@@ -695,6 +698,7 @@ extern "C" void plat_frame_end(uint64_t frame)
         return;
     }
     if (quiet()) return;   /* the probe's first pass, a rollback's replay: nothing is shown or ends */
+    if (s_interactive) diag_frame_begin(frame);   /* the log's frame timing: the logic is done */
     maybe_shot(frame);
     capture_video_frame(&s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());   /* XMEN2_CAPTURE */
     if (s_ftimes) {
@@ -711,6 +715,7 @@ extern "C" void plat_frame_end(uint64_t frame)
     /* the present clock (--present-log, high_fps: present.cpp shows the frame at its time) */
     bool shown = present_whole(frame, &s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height(), s_interactive != 0);
     if (s_interactive && !shown) host_present(&s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());
+    if (s_interactive) diag_frame_end();   /* ... shown and paced */
     if (s_quit_after && frame >= s_quit_after) {   /* a played run's smoke test */
         if (s_screenshot) host_screenshot(s_screenshot, &s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());
         exit(0);
@@ -1201,7 +1206,13 @@ int main(int argc, char **argv)
     }
     if (const char *t = getenv("XMEN2_PAD_SELFTEST"); t && *t && strcmp(t, "0")) return host_pad_selftest();   /* host_sdl.cpp */
     if (const char *t = getenv("XMEN2_REWIND_SELFTEST"); t && *t && strcmp(t, "0")) return rewind_selftest();   /* rewind.cpp */
-    if (!s_benchmark) host_detach_lone_console();   /* a double-click's console window: closed (host_sdl.cpp) */
+    if (!s_benchmark) {
+        /* a double-click's console window: closed (host_sdl.cpp); the log then goes to xmen2.log beside the
+           program, the run before's kept as xmen2.prev.log (diag.cpp; XMEN2_LOG=FILE: always, to FILE) */
+        const char *log = getenv("XMEN2_LOG");
+        if (host_detach_lone_console() || (log && *log))
+            diag_log_to_file(log && *log ? std::string(log) : options_exe_dir() + "/xmen2.log");
+    }
     std::string found;
     /* The launcher (GitHub issue #1): a played start with no ROM, no netplay and no input script on the
        command line (a double-click), unless xmen2.ini says not to; --launcher always (not headless). It
