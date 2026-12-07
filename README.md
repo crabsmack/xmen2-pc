@@ -33,7 +33,8 @@ You can also skip the launcher and give it the ROM directly, or drag the ROM ont
 
 ```
 XMen2.exe path\to\xmen2.bin          Windows
-./xmen2 path/to/xmen2.bin            Linux (needs SDL2: libsdl2-2.0-0; the picker needs zenity or kdialog)
+./xmen2 path/to/xmen2.bin            Linux (glibc 2.38 or newer, e.g. Ubuntu 24.04, Debian 13, Mint 22;
+                                     needs SDL2: libsdl2-2.0-0; the picker needs zenity or kdialog)
 ```
 
 Keyboard (player 1): arrows; Z/X/C = A/B/C, A/S/D = X/Y/Z, Enter = Start, Q = Mode.

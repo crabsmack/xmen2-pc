@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1704,11 +1705,13 @@ def cmd_native_build(a) -> dict:
                            {"ok": False, "how": (r.stdout + r.stderr).strip()[-300:]})
     if not (BUILD / "CMakeCache.txt").exists():
         args = ["-S", str(common.ROOT), "-B", str(BUILD), "-DXMEN2_NATIVE_ONLY=ON"]
+        # Linux: Ninja where it is installed (Ubuntu 24.04's WSL image has none: Makefiles there)
         args += ["-G", GENERATOR, "-A", "x64"] if sys.platform == "win32" else \
-                ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
+                ["-G", "Ninja" if shutil.which("ninja") else "Unix Makefiles", "-DCMAKE_BUILD_TYPE=Release"]
         if cmake(*args, logfile=BUILD / "configure.log"):
             sys.exit(f"configure failed: {BUILD / 'configure.log'}")
     rc = cmake("--build", str(BUILD), "--config", "Release", "--target", "XMen2Native", "--parallel",
+               str(max(1, (os.cpu_count() or 4) - 2)),   # (Makefiles: a bare --parallel is make -j, unbounded)
                logfile=BUILD / "build.log")
     exe = exe_path(NATIVE_EXE)
     out = {"ok": rc == 0 and exe.is_file(), "exe": str(exe), "log": str(BUILD / "build.log")}
@@ -1722,9 +1725,49 @@ def wsl_path(p: Path) -> str:
     return f"/mnt/{s[0].lower()}{s[2:]}" if re.match(r"^[A-Za-z]:", s) else s
 
 
+# The WSL distro the Linux build, package, smoke test and Linux seats run in (NOTES "Phase 5" P9: the
+# glibc floor). The package needs the glibc of the distro it was built in or newer: v1.7.0's, built in
+# Ubuntu 26.04, needed 2.43 (acosf/atan2f/sqrtf; C23 strtol from 2.38), so no Ubuntu 24.04, Debian 12/13
+# or Mint could start it. An older LTS keeps the floor down; its SDL2 (2.30) has what the code calls.
+LINUX_DISTRO = os.environ.get("XMEN2_WSL_DISTRO", "Ubuntu-24.04")
+# The newest glibc any packaged ELF file may need: the package fails above it (Ubuntu 24.04's).
+LINUX_GLIBC_MAX = "2.39"
+
+
+def wsl_argv(cmd: str) -> list[str]:
+    return ["wsl", "-d", LINUX_DISTRO, "--", "bash", "-lc", cmd]
+
+
 def wsl_run(cmd: str, timeout: int = 3600) -> subprocess.CompletedProcess:
-    return subprocess.run(["wsl", "--", "bash", "-lc", cmd], capture_output=True, text=True,
-                          errors="replace", timeout=timeout)
+    return subprocess.run(wsl_argv(cmd), capture_output=True, text=True, errors="replace", timeout=timeout)
+
+
+def glibc_version_key(v: str) -> tuple[int, ...]:
+    """'2.9' < '2.38': numeric order, not string order."""
+    return tuple(int(x) for x in v.split("."))
+
+
+def glibc_needs(objdump_t: str) -> str | None:
+    """The newest GLIBC_x.y symbol version in `objdump -T` output (GLIBCXX_ is libstdc++, not glibc)."""
+    vs = re.findall(r"\bGLIBC_(\d+(?:\.\d+)+)\b", objdump_t)
+    return max(vs, key=glibc_version_key) if vs else None
+
+
+def glibc_floor(stage: Path, names: list[str]) -> dict:
+    """Each packaged ELF file's newest glibc symbol version, measured in LINUX_DISTRO, the floor over
+    them, and the build distro's own glibc. A file that can't be measured fails the package."""
+    per: dict[str, str | None] = {}
+    for n in names:
+        r = wsl_run(f"objdump -T '{wsl_path(stage / n)}'", timeout=300)
+        per[n] = glibc_needs(r.stdout) if r.returncode == 0 else None
+    b = wsl_run("ldd --version | head -1", timeout=120)
+    m = re.search(r"(\d+\.\d+)\s*$", b.stdout.strip().splitlines()[0] if b.stdout.strip() else "")
+    known = [v for v in per.values() if v]
+    floor = max(known, key=glibc_version_key) if known else None
+    ok = (len(known) == len(per) and floor is not None
+          and glibc_version_key(floor) <= glibc_version_key(LINUX_GLIBC_MAX))
+    return {"ok": ok, "glibc": per, "glibc_floor": floor, "glibc_max": LINUX_GLIBC_MAX,
+            "build_glibc": m.group(1) if m else None, "distro": LINUX_DISTRO}
 
 
 def package_licenses(dest: Path, sdl: bool) -> None:
@@ -1817,8 +1860,10 @@ def package_linux(a) -> dict:
     if c.returncode:
         sys.exit(f"no librashader.so in the Linux build ({bdir}; tools/librashader_linux.py builds it): "
                  f"{c.stderr.strip()[-300:]}")
+    glibc = glibc_floor(stage, ["xmen2", "librashader.so"])
     readme = PACKAGE_README.format(exe="./xmen2").replace("path\\to\\xmen2.bin", "path/to/xmen2.bin")
-    readme += "\nLinux: needs SDL2 (Debian/Ubuntu: sudo apt install libsdl2-2.0-0).\n"
+    readme += (f"\nLinux: needs glibc {glibc['glibc_floor'] or LINUX_GLIBC_MAX} or newer (Ubuntu 24.04, Debian 13 "
+               "and later) and SDL2 (Debian/Ubuntu: sudo apt install libsdl2-2.0-0).\n")
     (stage / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
     package_recomplauncher(stage)
     package_build_txt(stage)
@@ -1867,8 +1912,9 @@ def package_linux(a) -> dict:
     n = wsl(f"{x} --netplay --json", timeout=120)
     netplay = next((json.loads(l) for l in reversed(n.stdout.splitlines()) if l.startswith("{")), None)
     ok = (nwin == 0 and smoke["rom"]["exit"] == 0 and smoke["rom"]["benchmark"] and smoke["wrong_rom"]["exit"] == 2
-          and smoke["wrong_rom"]["refused"] and t.returncode == 0 and sync.is_file())
-    return {"ok": ok, "platform": "linux", "zip": str(zpath),
+          and smoke["wrong_rom"]["refused"] and t.returncode == 0 and sync.is_file() and glibc["ok"])
+    return {"ok": ok, "platform": "linux", "zip": str(zpath), **{k: glibc[k] for k in
+            ("glibc", "glibc_floor", "glibc_max", "build_glibc", "distro")},
             "files": [p.relative_to(stage).as_posix() for p in files], "rom_windows": nwin,
             "rom_window_hits": {k: v for k, v in windows.items() if v}, "smoke": smoke,
             "tas_sync": str(sync), "tas_frames": frames, "tas_exit": t.returncode, "options": opts,
@@ -1978,7 +2024,7 @@ def cmd_netplay(a) -> dict:
             args += ["--input-script", p(script), "--digest", p(d / "digest.csv"), "--netplay-json", p(d / "seat.json")]
             envs = " ".join(f"{k}='{v}'" for k, v in env.items())
             sh = f"cd '{p(d)}' && {envs} \"{linux_dir}/XMen2Native\" '{p(common.ROM)}' " + " ".join(f"'{x}'" for x in args)
-            return ["wsl", "--", "bash", "-lc", sh], dict(os.environ), d
+            return wsl_argv(sh), dict(os.environ), d
         run_dir = d / "runner"
         run_dir.mkdir()
         copy_runner(src, run_dir)

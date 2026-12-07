@@ -3346,6 +3346,27 @@ written is a model of the chip.
   and sounds (silent or backwards) at a live, unlocked display; pacing=display during a rewind
   (the same clock base, unmeasured); a rewind across a high_fps or widescreen toggle; Linux played.
 
+## The Linux package's glibc floor (2026-12-07)
+
+v1.7.0's Linux zip, built in WSL's default distro (Ubuntu 26.04, glibc 2.43), needed glibc 2.43
+(`acosf`, `atan2f`, `sqrtf` at 2.43; C23 `__isoc23_strtol`/`sscanf` at 2.38: `objdump -T`), so no
+Ubuntu 24.04, Debian 12/13, Mint 22 or SteamOS could start it, and nothing in the package said so.
+Another port's release found the same shape first.
+
+- **Built in Ubuntu 24.04.** xmen2check.py's `LINUX_DISTRO` (`XMEN2_WSL_DISTRO` overrides) is the WSL
+  distro `native-build --wsl`, `package --platform linux` and the Linux seats of `netplay
+  --linux-seats` run in (`wsl -d`). Its WSL image has no Ninja: the Linux build uses Makefiles where
+  Ninja is missing (with the same job count, never `make -j` unbounded). librashader.so is built
+  there from the pinned source too (its cache is per distro).
+- **Measured, and a limit.** The package records every ELF file's newest `GLIBC_` symbol version
+  (`glibc`, `glibc_floor`, `build_glibc`, `distro` in its JSON), fails above `LINUX_GLIBC_MAX`
+  (2.39) or when a file can't be measured, and the README's Linux line states the floor. Measured
+  2026-12-07: xmen2 and librashader.so both 2.38 (the C23 string functions; glibc 2.38's headers
+  pick them for C++), the build distro's 2.39; smoke, wrong ROM and the TAS (51,209 frames) as
+  before. Negative control: the same check on v1.7.0's zip fails (2.43).
+- Debian 12 (2.36) and Ubuntu 22.04 (2.35) stay out: 22.04's SDL (2.0.20) also lacks what the code
+  calls (2.24's).
+
 ## Open questions
 
 - (Resolved 2026-10-17 by the user: keep AvalonB1_RunScene's CLEAR_COUNTER.) It byte-matches only
