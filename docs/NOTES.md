@@ -3396,7 +3396,11 @@ login, nothing matched; the User-Agent named as close to the repository as possi
   the test server's login to runs without an ini): 43 rollbacks a seat, 0 desyncs, equal digests,
   both seats unlocking at 4,529/4,533. HTTPS: `XMEN2_HTTP_SELFTEST=URL` (one GET; api.github.com, 200,
   on Windows/WinHTTP and on Ubuntu 24.04/libcurl). The Linux build gives the same unlock frames.
-- **Not checked**: the real set (game 80) and real unlocks. That needs the user's account: with their
+- **Checked by the user, 2026-12-08** (a build of fd0c53d, Windows): signed in on the launcher, then
+  the game signed in by token and loaded the real set, and the start notice showed their existing
+  unlocks. So the real server took the requests, the User-Agent and the token, and the ROM's MD5 is
+  game 80's.
+- **Not checked**: real unlocks, and the set's conditions on the port's RAM. That needs the user's account: with their
   token, `achievementsets` fetched once into a test server directory would let achievecheck-style runs
   play the TAS against the real conditions with nothing sent to RetroAchievements (a TAS must never
   award a real account). A played session signed in, its notices on a live display; badge pictures
