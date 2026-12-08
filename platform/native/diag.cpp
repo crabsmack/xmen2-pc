@@ -354,6 +354,10 @@ void crash_note(void)
 
 }  // namespace
 
+/* achievements.cpp's User-Agent: the build (build.txt's line) and the system, as the log names them */
+std::string diag_build(void) { return read_build(); }
+std::string diag_os(void) { return os_name(); }
+
 /* A start with nowhere for the log to go (a double-click: its console let go; a file manager's start on
    Linux) writes it to a file instead, so a player can attach it to a report: xmen2.log beside the
    program, the run before's renamed xmen2.prev.log (a crash's log survives the next start). stderr is

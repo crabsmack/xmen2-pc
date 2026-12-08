@@ -33,6 +33,7 @@ grant any rights in the original game.
 | [Karla](https://github.com/googlefonts/karla) (Jonathan Pinhorn, the Karla Project Authors) | The launcher's text font, built into the program | SIL Open Font License 1.1 |
 | [Roboto](https://github.com/googlefonts/roboto) (Christian Robertson) | The launcher's title font, built into the program | Apache License 2.0 |
 | [librashader](https://github.com/SnowflakePowered/librashader) (chyyran and contributors) | RetroArch shader presets on the picture (`shader_preset`): its C headers vendored in `platform/native/external/librashader/`, the library loaded at run time from `librashader.dll` (Windows) or `librashader.so` (Linux) | headers MIT; the library MPL-2.0, unmodified v0.12.0 (source at the link): on Windows the upstream release, fetched by `platform/native/native.cmake`; on Linux built from the release's source (tag `librashader-v0.12.0`, commit `87e8a97b`) by `tools/librashader_linux.py` |
+| [rcheevos](https://github.com/RetroAchievements/rcheevos) (RetroAchievements.org) | RetroAchievements in casual mode, v12.5.0 vendored in `platform/native/external/rcheevos/` (its README says what was left out) | MIT |
 | [clowncommon](https://github.com/Clownacy/clowncommon), [tomlc99](https://github.com/cktan/tomlc99) | Engine helpers, TOML parsing | ISC, MIT |
 | [xmen2disasm](https://github.com/crabsmack/xmen2disasm) | The disassembly (submodule) | MIT, see its NOTICE.md |
 

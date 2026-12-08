@@ -3346,6 +3346,62 @@ written is a model of the chip.
   and sounds (silent or backwards) at a live, unlocked display; pacing=display during a rewind
   (the same clock base, unmeasured); a rewind across a high_fps or widescreen toggle; Linux played.
 
+## Achievements: RetroAchievements in casual mode (2026-12-08)
+
+RetroAchievements opened casual mode to recomp and decomp ports with no approval (late 2026): casual
+(softcore) unlocks only, never hardcore; the original game's set as it is; and a clear User-Agent naming
+the program, of the form `Name/1.2.3 (Windows 11)`. Hardcore for ports is undecided on their side. The
+user's rulings: build it; casual mode allows savestates, cheats and the like, so achievements stay on
+whatever the options are (enforcement would only matter for hardcore); seats online each with their own
+login, nothing matched; the User-Agent named as close to the repository as possible: `xmen2-pc`.
+
+- **The client**: rcheevos v12.5.0's rc_client, vendored (MIT, `platform/native/external/rcheevos`, its
+  README lists what was left out), in its own static library. `platform/native/achievements.cpp`.
+  Hardcore is switched off on every client before it sends anything, and nothing switches it on
+  (encore and unofficial off too). The set is found by the ROM's MD5 (rcheevos's Mega Drive hash of a
+  plain .bin), `b687660446f6e49dfd465cd0ef9f0bc3`; RetroAchievements' X-Men 2: Clone Wars is game 80.
+- **Not an option.** It reads the game and never writes it: no `g_opt`, digest, seal or NP_VERSION
+  change. xmen2.ini `[achievements] enabled, user, token`; the launcher's Achievements page signs in
+  (the password sent once, from a thread of its own; the token kept, never the password) and out.
+  Played runs only: a headless run never signs in unless `XMEN2_RA_FAKE` is set.
+- **What the conditions read.** RetroAchievements addresses work RAM as $0000-$FFFF in the layout of the
+  emulators the sets are made on: Genesis Plus GX's `work_ram`, which holds each 16-bit word in host
+  order (`READ_BYTE(base, a) = base[a ^ 1]`, core/macros.h; libretro.c's `retro_get_memory_data` hands
+  it out as is; rcheevos's consoleinfo.c adds no swap). So the port reads the 68000 image the sync rows
+  come from (export.cpp `xm_export_ram`: the arena as the 68000 sees it, then every global by its type)
+  at A^1, exported once per frame at the first read. A 16-bit condition then reads the 68000's word,
+  as Genesis sets expect. $10000- (cartridge RAM) reads nothing: the cartridge has none.
+- **When**: main.cpp `plat_frame_end`, every frame shown (after the probe's first pass and a
+  rollback's replay have returned), as an emulator after each frame. Requests go out on their own
+  threads (`http.cpp`: WinHTTP; on Linux libcurl loaded at run time, so the package needs nothing new
+  to start); answers are handed to rc_client on the game's thread in the next frame. At exit, up to 3 s
+  for unlocks still being sent.
+- **Quick saves and rewind** carry the conditions' progress (rc_client's serialized progress): with
+  each slot, and with each rewind frame as runs of its XOR with the next (rewind.cpp `encode_blob`),
+  so a load or a rewind step puts the hit counts back with the state. Online, rollback replays aren't
+  evaluated (they're quiet), so only shown frames count, as RetroArch's netplay does.
+- **On screen**: host_sdl.cpp `host_notice`, up to three lines at the bottom of the picture (the hotkey
+  messages stay at the top), queued, drawn at present time like the hotkey messages (never in the
+  game's frame, screenshots or hashes). Progress indicators use the hotkey line.
+- **Checked** (`uv run tools/achievecheck.py`, ~2 min, 16 checks): a test server (`XMEN2_RA_FAKE=DIR`
+  answers each request from DIR/<r>.json and logs them, secrets masked) with a set on g_TextWinTop
+  ($FFC5A8, 0 then 5 from sync 4,529, the first text window): its low byte (RA $C5A8, 8-bit) and the
+  word (16-bit at $C5A8) unlock at runner frame 4,529; the high byte (RA $C5A9, the other layout) never
+  does (the byte-order control); 5 hits of it unlock at 4,533 plain, through a quick save and load
+  inside those frames, and through a 2-frame rewind, while without the progress put back
+  (`XMEN2_RA_SKIP_RESTORE=1`, the negative control) at 4,531 both times. Every award is `h=0`; the hash
+  sent is the ROM's MD5; the User-Agent `xmen2-pc/<version> (Windows 11) rcheevos/12.5`; the token
+  never in the request log; the launcher's sign-in writes user and token and never the password.
+  Also: 2-seat hub netplay over a 120 ms +/-40 ms, 5% loss link (`XMEN2_RA_USER`/`XMEN2_RA_TOKEN` give
+  the test server's login to runs without an ini): 43 rollbacks a seat, 0 desyncs, equal digests,
+  both seats unlocking at 4,529/4,533. HTTPS: `XMEN2_HTTP_SELFTEST=URL` (one GET; api.github.com, 200,
+  on Windows/WinHTTP and on Ubuntu 24.04/libcurl). The Linux build gives the same unlock frames.
+- **Not checked**: the real set (game 80) and real unlocks. That needs the user's account: with their
+  token, `achievementsets` fetched once into a test server directory would let achievecheck-style runs
+  play the TAS against the real conditions with nothing sent to RetroAchievements (a TAS must never
+  award a real account). A played session signed in, its notices on a live display; badge pictures
+  (not shown: text only); leaderboards (hardcore's); rich presence is sent as rc_client does.
+
 ## The Linux package's glibc floor (2026-12-07)
 
 v1.7.0's Linux zip, built in WSL's default distro (Ubuntu 26.04, glibc 2.43), needed glibc 2.43

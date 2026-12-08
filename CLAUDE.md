@@ -228,6 +228,11 @@ Controls (`platform/native/controls.cpp`, the launcher's Controls tab, xmen2.ini
 NOTES "Controls"): every host input goes through it (host_sdl.cpp `host_input` = `controls_mask`), not
 an option (no digest, seal or NP_VERSION change). `XMEN2_PAD_SELFTEST=1` checks the slots and bindings
 with SDL's virtual controllers (headless, ~1 s).
+RetroAchievements (`platform/native/achievements.cpp`, rcheevos vendored; NOTES "Achievements"): casual mode
+only, never hardcore (RetroAchievements' terms for ports); not an option (reads the game, no digest or
+NP_VERSION change); xmen2.ini `[achievements]`, signed in on the launcher's Achievements page; played runs
+only unless `XMEN2_RA_FAKE=DIR` (a test server). `uv run tools/achievecheck.py` (~2 min) checks it, with
+negative controls. Never let a TAS or harness run award a real account.
 Quick saves and rewind (`platform/native/rewind.cpp`, NOTES "Quick saves and rewind"): F5/F6/F7 and
 the Controls table's Rewind row (`CB_REWIND`, no pad bit), played runs only, in memory only, off
 online; not an option. Headless runs record nothing unless `XMEN2_HOTKEYS=STEP:ACTION,...` is set.

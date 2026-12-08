@@ -47,6 +47,7 @@
 #include <string>
 #include <vector>
 
+#include "achievements.h"
 #include "diag.h"
 #include "host_sdl.h"
 #include "native.h"
@@ -141,6 +142,7 @@ static void load_rom(const char *path, bool played)
     if (!why.empty()) rom_fatal(why, played);
     memset(g_rom, 0, sizeof g_rom);
     memcpy(g_rom, rom.data(), rom.size() < sizeof g_rom ? rom.size() : sizeof g_rom);
+    achievements_rom(rom.data(), rom.size());   /* its RetroAchievements hash */
 }
 
 /* No ROM on the command line (started by a double-click): xmen2.ini's [rom] path, then a file
@@ -474,6 +476,7 @@ static void report_counters_to(FILE *out)
     std::string state = state_sections_json(s_state_bytes) + peak;
     std::string host = diag_counters_json();   /* played runs: build, frame timing, sound device (diag.cpp) */
     if (!host.empty()) host = ", \"host\": " + host;
+    if (achievements_on()) host += ", \"achievements\": " + achievements_counters_json();
     /* no dispatch, no interpreter, no stand-ins: the native runner has no 68000 code to miss */
     fprintf(out, "[xmen2] counters {\"dispatch_misses\": 0, \"interp_instructions\": 0, \"stub_hits\": 0, "
                  "\"sync_points\": %llu, \"a7_min\": null, \"stack_low\": %u, \"exported\": %s, \"memory\": %s, "
@@ -699,6 +702,7 @@ extern "C" void plat_frame_end(uint64_t frame)
     }
     if (quiet()) return;   /* the probe's first pass, a rollback's replay: nothing is shown or ends */
     if (s_interactive) diag_frame_begin(frame);   /* the log's frame timing: the logic is done */
+    achievements_frame(frame);   /* RetroAchievements: the conditions read this frame's RAM (when signed in) */
     maybe_shot(frame);
     capture_video_frame(&s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());   /* XMEN2_CAPTURE */
     if (s_ftimes) {
@@ -1206,6 +1210,7 @@ int main(int argc, char **argv)
     }
     if (const char *t = getenv("XMEN2_PAD_SELFTEST"); t && *t && strcmp(t, "0")) return host_pad_selftest();   /* host_sdl.cpp */
     if (const char *t = getenv("XMEN2_REWIND_SELFTEST"); t && *t && strcmp(t, "0")) return rewind_selftest();   /* rewind.cpp */
+    if (const char *t = getenv("XMEN2_HTTP_SELFTEST"); t && *t) return achievements_http_selftest(t);   /* achievements.cpp */
     if (!s_benchmark) {
         /* a double-click's console window: closed (host_sdl.cpp); the log then goes to xmen2.log beside the
            program, the run before's kept as xmen2.prev.log (diag.cpp; XMEN2_LOG=FILE: always, to FILE) */
@@ -1376,6 +1381,7 @@ int main(int argc, char **argv)
     state_counters(&s_two_player_frames, sizeof s_two_player_frames);
     state_counters(&s_two_player_step_frames, sizeof s_two_player_step_frames);
     rewind_init(s_interactive != 0);   /* quick saves and rewind: a played run's (or XMEN2_HOTKEYS) */
+    achievements_init(s_interactive != 0);   /* RetroAchievements, casual: a played run signed in (or XMEN2_RA_FAKE) */
     machine_power_on();
     g_machine.bus.pad_type[0] = g_machine.bus.pad_type[1] = 1;
     if (netplay_enabled()) {   /* phase 7: the netplay loop runs the ticks; it ends the session itself */

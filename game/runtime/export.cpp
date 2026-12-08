@@ -165,6 +165,14 @@ extern "C" void xm_export(XmImage *im)
     s_stats.unsized = unsized;
 }
 
+/* Work RAM alone, as the 68000 sees it (steps 1 and 2, no video, no counts, no self-test): what
+   RetroAchievements' conditions read (platform/native/achievements.cpp) */
+extern "C" void xm_export_ram(uint8_t ram[0x10000])
+{
+    xm_ram_image(ram);
+    for (const Global &g : s_globals) g.put(ram);
+}
+
 /* the native runner's --branch-plan: the counts as at the branch point, put back when it ends */
 extern "C" void xm_export_branch(int save)
 {

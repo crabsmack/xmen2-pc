@@ -131,6 +131,37 @@ endif()
 target_sources(XMen2Native PRIVATE "${CMAKE_SOURCE_DIR}/platform/native/netplay.cpp")
 target_link_libraries(XMen2Native PRIVATE recomp_net retcomm_rbengine)
 
+# RetroAchievements, casual mode (platform/native/achievements.cpp, NOTES "Achievements"): rcheevos
+# v12.5.0, vendored (MIT, platform/native/external/rcheevos), in a library of its own so the game's
+# compile options stay the game's. Its requests go out through the system's HTTPS: WinHTTP on
+# Windows, libcurl loaded at run time on Linux (platform/native/http.cpp), so nothing new is needed
+# to start the program, and a system without libcurl plays without achievements.
+set(XMEN2_RC "${CMAKE_SOURCE_DIR}/platform/native/external/rcheevos")
+add_library(xmen2_rcheevos STATIC
+    "${XMEN2_RC}/src/rc_client.c" "${XMEN2_RC}/src/rc_compat.c" "${XMEN2_RC}/src/rc_util.c"
+    "${XMEN2_RC}/src/rc_version.c"
+    "${XMEN2_RC}/src/rapi/rc_api_common.c" "${XMEN2_RC}/src/rapi/rc_api_info.c"
+    "${XMEN2_RC}/src/rapi/rc_api_runtime.c" "${XMEN2_RC}/src/rapi/rc_api_user.c"
+    "${XMEN2_RC}/src/rcheevos/alloc.c" "${XMEN2_RC}/src/rcheevos/condition.c" "${XMEN2_RC}/src/rcheevos/condset.c"
+    "${XMEN2_RC}/src/rcheevos/consoleinfo.c" "${XMEN2_RC}/src/rcheevos/format.c" "${XMEN2_RC}/src/rcheevos/lboard.c"
+    "${XMEN2_RC}/src/rcheevos/memref.c" "${XMEN2_RC}/src/rcheevos/operand.c" "${XMEN2_RC}/src/rcheevos/rc_validate.c"
+    "${XMEN2_RC}/src/rcheevos/richpresence.c" "${XMEN2_RC}/src/rcheevos/runtime.c"
+    "${XMEN2_RC}/src/rcheevos/runtime_progress.c" "${XMEN2_RC}/src/rcheevos/trigger.c" "${XMEN2_RC}/src/rcheevos/value.c"
+    "${XMEN2_RC}/src/rhash/md5.c")
+target_include_directories(xmen2_rcheevos PUBLIC "${XMEN2_RC}/include" PRIVATE "${XMEN2_RC}/src")
+find_package(Threads REQUIRED)   # rc_client's mutexes
+target_link_libraries(xmen2_rcheevos PUBLIC Threads::Threads)
+if(MSVC)
+    target_compile_options(xmen2_rcheevos PRIVATE /W3 /wd4996 /utf-8)
+endif()
+target_sources(XMen2Native PRIVATE "${CMAKE_SOURCE_DIR}/platform/native/achievements.cpp"
+    "${CMAKE_SOURCE_DIR}/platform/native/http.cpp")
+target_include_directories(XMen2Native PRIVATE "${XMEN2_RC}/src")   # rhash/md5.h
+target_link_libraries(XMen2Native PRIVATE xmen2_rcheevos)
+if(WIN32)
+    target_link_libraries(XMen2Native PRIVATE winhttp)
+endif()
+
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     # the game's arithmetic wraps as the 68000's does, and its memory is reached through
     # reinterpreting casts of game-memory types: no optimisation may assume otherwise

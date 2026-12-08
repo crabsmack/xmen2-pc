@@ -29,6 +29,9 @@ void host_message(const char *text);   /* a message box (before or without the w
 bool host_detach_lone_console(void);    /* played: close the console window a double-click opened (Windows);
                                            true when the log has nowhere to go (main.cpp: xmen2.log) */
 void host_osd(const char *text);       /* a hotkey's message on the picture for 2 s (up to 47 characters) */
+/* a notice of up to 3 lines at the bottom of the picture for ms (achievements.cpp's unlocks); queued
+   behind the one showing. Lines too wide for the picture are cut; characters the font lacks show as ? */
+void host_notice(const char *const *lines, int n, int ms);
 void host_wait_screen(const char *const *lines, int n);   /* netplay, played: waiting for the others (one
                                                               frame; Esc or closing the window quits) */
 bool host_pick_rom(char *path, size_t cap);   /* a file picker for the ROM; false: cancelled or none */

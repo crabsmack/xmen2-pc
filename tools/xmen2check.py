@@ -1545,6 +1545,10 @@ Quick saves: F5 saves, F7 loads, F6 picks the slot (1-4); they last until the ga
 is written to disk). Rewind: hold Backspace or a controller's left trigger, and the game goes back
 a frame at a time for up to a minute (xmen2.ini [rewind] seconds = 60; 0 turns it off), its sound
 backwards ([rewind] sound = silent mutes it). Neither works online.
+Achievements: the game's RetroAchievements set, in casual mode. Sign in once on the launcher's
+Achievements page (xmen2.ini keeps your user name and RetroAchievements' token, never the
+password); unlocks show at the bottom of the picture. Every option, quick saves and rewind stay
+on; online, each player signs in on their own PC.
 The launcher's Controls page changes all of that for each player: which controller (any, a
 particular one, or none), a keyboard layout (arrows or W A S D, so two can share a keyboard), and
 two keys and two controller inputs for every button (click a box, press the key or button). Most
@@ -1786,7 +1790,9 @@ def package_licenses(dest: Path, sdl: bool) -> None:
              # the launcher (platform/native/launcher.cpp): Dear ImGui and its two fonts, built into the program
              (common.ROOT / "platform" / "native" / "external" / "imgui" / "LICENSE.txt", "imgui-LICENSE.txt"),
              (common.ROOT / "platform" / "native" / "external" / "fonts" / "Karla-OFL.txt", "Karla-font-OFL.txt"),
-             (common.ROOT / "platform" / "native" / "external" / "fonts" / "Roboto-LICENSE.txt", "Roboto-font-LICENSE.txt")]
+             (common.ROOT / "platform" / "native" / "external" / "fonts" / "Roboto-LICENSE.txt", "Roboto-font-LICENSE.txt"),
+             # RetroAchievements (platform/native/achievements.cpp): rcheevos, built into the program
+             (common.ROOT / "platform" / "native" / "external" / "rcheevos" / "LICENSE", "rcheevos-LICENSE.txt")]
     if sdl:
         pairs.append((engine / "SDL2" / "SDL2-2.28.5" / "COPYING.txt", "SDL2-COPYING.txt"))
     for src, name in pairs:
