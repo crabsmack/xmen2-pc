@@ -3403,8 +3403,22 @@ login, nothing matched; the User-Agent named as close to the repository as possi
 - **Not checked**: real unlocks, and the set's conditions on the port's RAM. That needs the user's account: with their
   token, `achievementsets` fetched once into a test server directory would let achievecheck-style runs
   play the TAS against the real conditions with nothing sent to RetroAchievements (a TAS must never
-  award a real account). A played session signed in, its notices on a live display; badge pictures
-  (not shown: text only); leaderboards (hardcore's); rich presence is sent as rc_client does.
+  award a real account). A played session signed in, its notices on a live display; leaderboards
+  (hardcore's); rich presence is sent as rc_client does.
+- **Warning entries and badges (2026-12-14, ported from another port of the same kit).** Real sets can
+  carry RetroAchievements' "Warning: Unknown Emulator" entry (id 101000001 up, condition 1=1.300.):
+  rc_client never awards it but raises its trigger event, so every signed-in player saw "ACHIEVEMENT
+  UNLOCKED (0)" a few seconds into each session (found on the other port's real set). The runner now
+  logs it (`set warning <id> "<title>" (not announced)`) and never announces or counts it. Badges, as
+  RetroArch shows them: when the set loads each achievement's badge (rc_client_achievement_get_image_url,
+  a 64x64 PNG) is fetched once into `achievements/<badge>.png` beside the program, one request a second
+  on a thread of its own, written whole (tmp + rename); the unlock's notice draws it at its left at 32x32
+  game pixels (box filter, alpha-blended; host_sdl.cpp `host_notice_image`). Not cached yet: the notice
+  without it. stb_image v2.30 vendored (PNG only). The counters' `achievements.badges` = fetched, cached,
+  failed, shown. `XMEN2_CAPTURE_NOTICES=1` with `XMEN2_CAPTURE`: a headless run queues the notices and
+  the capture draws them in, timed in frames (host_notice_into). achievecheck covers both: the warning
+  entry in the test set (logged, not unlocked, counted or awarded) with 8005 on the same condition as
+  its control, and a magenta test badge counted in the captured notice with a control serving none.
 
 ## The Linux package's glibc floor (2026-12-07)
 

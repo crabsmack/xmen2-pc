@@ -11,6 +11,8 @@
  *                       lossless (FFV1 in Matroska), through an ffmpeg on PATH, on
  *                       a fixed canvas (XMEN2_CAPTURE_W, default 400 with widescreen, else 320, x 224):
  *                       narrower screens (the 4:3 Cerebro screens in 16:9) centred on black.
+ *   XMEN2_CAPTURE_NOTICES=1  RetroAchievements' notices drawn into the pictures as the window shows them
+ *                       (achievements.cpp; a run against XMEN2_RA_FAKE's test server), timed in frames.
  *   XMEN2_STEM=music|sfx  the sound of only the music or only the sound effects: the chips' key-ons
  *                       (FM), DAC samples and PSG volumes of the other kind's voices are dropped on
  *                       their way to the synthesis. The driver, its RAM and the YM2612's timers run as
@@ -35,6 +37,7 @@
 #include <string>
 #include <vector>
 
+#include "host_sdl.h"
 #include "native.h"
 
 extern "C" {
@@ -385,6 +388,11 @@ extern "C" void capture_video_frame(const uint32_t *fb, int stride, int w, int h
     int x0 = (s_cap_w - cw) / 2, y0 = (s_cap_h - ch) / 2, sx = (w - cw) / 2;
     for (int y = 0; y < ch; y++)
         memcpy(&s_canvas[(size_t)(y0 + y) * s_cap_w + x0], fb + (size_t)y * stride + sx, (size_t)cw * 4);
+    static const int notices = [] {   /* XMEN2_CAPTURE_NOTICES=1: achievements' notices drawn in (achievements.cpp) */
+        const char *e = getenv("XMEN2_CAPTURE_NOTICES");
+        return e && *e && strcmp(e, "0") ? 1 : 0;
+    }();
+    if (notices) host_notice_into(s_canvas.data(), s_cap_w, s_cap_w, s_cap_h);
     fwrite(s_canvas.data(), 4, s_canvas.size(), s_cap);
 }
 

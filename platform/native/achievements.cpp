@@ -26,10 +26,27 @@
  *
  * Testing: XMEN2_RA_FAKE=DIR answers every request from DIR/<r>.json (r = the request's `r=`),
  * logs them to DIR/requests.log, and lets a headless run sign in (tools/achievecheck.py). Unlocks
- * are logged as `[achievements] unlocked <id> "<title>" at frame F`.
+ * are logged as `[achievements] unlocked <id> "<title>" at frame F`. XMEN2_CAPTURE_NOTICES=1: a
+ * headless run queues its notices as a played one does, and XMEN2_CAPTURE draws them into the
+ * capture (capture.cpp, host_sdl.cpp host_notice_into), timed in frames.
+ *
+ * Warning entries: RetroAchievements' sets can carry entries from id 101000001 up ("Warning: Unknown
+ * Emulator", condition 1=1.300.). rc_client never awards them but raises their trigger event, so a
+ * client announcing every trigger shows "ACHIEVEMENT UNLOCKED (0)" seconds into every session. They
+ * are logged (`set warning <id>`), never announced or counted.
+ *
+ * Badges (as RetroArch shows them): when the set loads, each achievement's badge (RetroAchievements'
+ * media server, a 64x64 PNG) is fetched once into achievements/<badge>.png beside the program, one
+ * request a second on a thread of its own (a later session reads the cache), and the unlock's notice
+ * shows it at its left at 32x32 game pixels. Not cached (yet): the notice without it. The test server
+ * serves DIR/badges/<badge>.png and never the network.
  */
 #include "achievements.h"
 
+#include <algorithm>
+#include <atomic>
+#include <filesystem>
+#include <functional>
 #include <mutex>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +65,13 @@ extern "C" {
 #include "rhash/md5.h"
 }
 
+/* the badges' PNGs (stb_image v2.30, MIT or public domain, vendored in external/stb) */
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#define STBI_FAILURE_USERMSG
+#include "stb_image.h"
+
 extern "C" void xm_export_ram(uint8_t ram[0x10000]);
 
 namespace {
@@ -60,17 +84,30 @@ uint64_t s_frame;
 uint8_t s_ram[0x10000];
 bool s_ram_valid;
 
+/* the notices on screen: a played run's, or a headless run's drawn into its capture (XMEN2_CAPTURE_NOTICES=1,
+   host_sdl.cpp host_notice_into: footage of a real unlock against the test server) */
+bool notices_on(void)
+{
+    static const int capture = [] {
+        const char *e = getenv("XMEN2_CAPTURE_NOTICES");
+        return e && *e && strcmp(e, "0") ? 1 : 0;
+    }();
+    return s_played || capture;
+}
+
 std::mutex s_mu;
 std::vector<std::function<void()>> s_answers;   /* requests answered, for the game's thread */
 
 /* counters */
 uint64_t c_frames, c_requests, c_failed, c_unlocks, c_reads;
+std::atomic<int> c_badges_fetched{ 0 }, c_badges_failed{ 0 }, c_badges_cached{ 0 };
+int c_badges_shown;
 const char *s_stage = "off";
 
 void say(const char *l1, const char *l2 = nullptr, const char *l3 = nullptr)
 {
     fprintf(stderr, "[achievements] %s%s%s%s%s\n", l1, l2 ? ": " : "", l2 ? l2 : "", l3 ? " - " : "", l3 ? l3 : "");
-    if (!s_played) return;
+    if (!notices_on()) return;
     const char *lines[3] = { l1, l2, l3 };
     host_notice(lines, l3 ? 3 : l2 ? 2 : 1, 4000);
 }
@@ -204,6 +241,110 @@ void RC_CCONV log_message(const char *message, const rc_client_t *)
     fprintf(stderr, "[achievements] rcheevos: %s\n", message);
 }
 
+/* ---- badges ------------------------------------------------------------------------------------- */
+/* Each achievement's badge, fetched once when the set loads into achievements/<badge>.png beside the
+   program, one request a second on a thread of its own; shown with the unlock at 32x32 game pixels, the
+   height of the notice's three lines. The test server (XMEN2_RA_FAKE) serves DIR/badges/<badge>.png and
+   never the network. */
+std::string badge_dir(void) { return options_exe_dir() + "/achievements"; }
+std::string badge_path(const std::string &name) { return badge_dir() + "/" + name + ".png"; }
+
+bool is_png(const std::string &b) { return b.size() > 8 && !memcmp(b.data(), "\x89PNG\r\n\x1a\n", 8); }
+
+std::string read_file(const std::string &path)
+{
+    std::string body;
+    if (FILE *f = fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0) body.append(buf, n);
+        fclose(f);
+    }
+    return body;
+}
+
+void fetch_badges(std::vector<std::pair<std::string, std::string>> want, bool fake, std::string fake_dir, std::string ua)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(badge_dir()), ec);
+    bool first = true;
+    for (const auto &w : want) {
+        const std::string dest = badge_path(w.first);
+        if (std::filesystem::exists(std::filesystem::u8path(dest), ec)) { c_badges_cached++; continue; }
+        std::string body;
+        if (fake)
+            body = read_file(fake_dir + "/badges/" + w.first + ".png");
+        else {
+            if (!first) std::this_thread::sleep_for(std::chrono::seconds(1));   /* paced: one a second */
+            first = false;
+            HttpResult r = http_request(w.second, "", "", ua);
+            if (r.status == 200) body = r.body;
+        }
+        if (!is_png(body)) { c_badges_failed++; continue; }
+        const std::string tmp = dest + ".tmp";   /* whole or not at all: the game reads it from another thread */
+        if (FILE *f = fopen(tmp.c_str(), "wb")) {
+            bool ok = fwrite(body.data(), 1, body.size(), f) == body.size();
+            fclose(f);
+            if (ok) std::filesystem::rename(std::filesystem::u8path(tmp), std::filesystem::u8path(dest), ec);
+            if (ok && !ec) c_badges_fetched++;
+            else c_badges_failed++;
+        } else
+            c_badges_failed++;
+    }
+    fprintf(stderr, "[achievements] badges: %d fetched, %d already cached, %d not found\n", c_badges_fetched.load(),
+            c_badges_cached.load(), c_badges_failed.load());
+}
+
+void start_badges(rc_client_t *client)
+{
+    std::vector<std::pair<std::string, std::string>> want;
+    rc_client_achievement_list_t *list =
+        rc_client_create_achievement_list(client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
+    for (uint32_t b = 0; list && b < list->num_buckets; b++)
+        for (uint32_t i = 0; i < list->buckets[b].num_achievements; i++) {
+            const rc_client_achievement_t *a = list->buckets[b].achievements[i];
+            if (a->id >= 101000001u || !a->badge_name[0]) continue;
+            if (std::any_of(want.begin(), want.end(), [a](const std::pair<std::string, std::string> &w) { return w.first == a->badge_name; }))
+                continue;   /* one badge for several achievements: fetched once */
+            char url[256];
+            if (rc_client_achievement_get_image_url(a, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED, url, sizeof url) != RC_OK) continue;
+            want.push_back({ a->badge_name, url });
+        }
+    if (list) rc_client_destroy_achievement_list(list);
+    std::thread(fetch_badges, want, s_fake, s_fake_dir, s_ua).detach();
+}
+
+/* the badge as ARGB at 32x32 (a box filter from the PNG's size), or empty when it isn't cached (yet) */
+std::vector<uint32_t> badge_pixels(const char *name)
+{
+    std::vector<uint32_t> out;
+    std::string file = read_file(badge_path(name));
+    int w = 0, h = 0, comp = 0;
+    unsigned char *px = file.empty() ? nullptr
+                                     : stbi_load_from_memory((const stbi_uc *)file.data(), (int)file.size(), &w, &h, &comp, 4);
+    if (!px) return out;
+    const int S = 32;
+    out.resize(S * S);
+    for (int y = 0; y < S; y++)
+        for (int x = 0; x < S; x++) {
+            int x0 = x * w / S, x1 = std::max(x0 + 1, (x + 1) * w / S), y0 = y * h / S, y1 = std::max(y0 + 1, (y + 1) * h / S);
+            uint64_t r = 0, g = 0, b = 0, a = 0, n = 0;
+            for (int yy = y0; yy < y1 && yy < h; yy++)
+                for (int xx = x0; xx < x1 && xx < w; xx++) {
+                    const unsigned char *p = px + ((size_t)yy * w + xx) * 4;
+                    r += (uint64_t)p[0] * p[3];
+                    g += (uint64_t)p[1] * p[3];
+                    b += (uint64_t)p[2] * p[3];
+                    a += p[3];
+                    n++;
+                }
+            uint32_t A = n ? (uint32_t)(a / n) : 0;
+            out[(size_t)y * S + x] = a ? A << 24 | (uint32_t)(r / a) << 16 | (uint32_t)(g / a) << 8 | (uint32_t)(b / a) : 0;
+        }
+    stbi_image_free(px);
+    return out;
+}
+
 /* ---- events ------------------------------------------------------------------------------------- */
 
 void RC_CCONV on_event(const rc_client_event_t *e, rc_client_t *client)
@@ -211,13 +352,23 @@ void RC_CCONV on_event(const rc_client_event_t *e, rc_client_t *client)
     char a[64], b[96];
     switch (e->type) {
     case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED:
+        /* a warning entry (101000001 up, the header): no achievement, logged only */
+        if (e->achievement->id >= 101000001u) {
+            fprintf(stderr, "[achievements] set warning %u \"%s\" (not announced)\n", (unsigned)e->achievement->id,
+                    e->achievement->title);
+            break;
+        }
         c_unlocks++;
         fprintf(stderr, "[achievements] unlocked %u \"%s\" at frame %llu\n", (unsigned)e->achievement->id,
                 e->achievement->title, (unsigned long long)s_frame);
         snprintf(a, sizeof a, "ACHIEVEMENT UNLOCKED (%u)", (unsigned)e->achievement->points);
-        if (s_played) {
+        if (notices_on()) {
             const char *lines[3] = { a, e->achievement->title, e->achievement->description };
-            host_notice(lines, 3, 5000);
+            std::vector<uint32_t> badge = badge_pixels(e->achievement->badge_name);
+            if (!badge.empty()) c_badges_shown++;
+            fprintf(stderr, "[achievements] badge %s: %s\n", e->achievement->badge_name,
+                    badge.empty() ? "not cached, the notice without it" : "shown");
+            host_notice_image(lines, 3, 5000, badge.empty() ? nullptr : badge.data(), 32, 32);
         }
         break;
     case RC_CLIENT_EVENT_GAME_COMPLETED: {
@@ -259,6 +410,7 @@ void on_game_loaded(int result, const char *error, rc_client_t *client, void *)
         return;
     }
     s_stage = "playing";
+    start_badges(client);   /* the badges into the cache, for the unlocks to come */
     rc_client_user_game_summary_t s;
     rc_client_get_user_game_summary(client, &s);
     char a[96];
@@ -419,13 +571,14 @@ void achievements_restore(const std::vector<uint8_t> &in)
 
 std::string achievements_counters_json(void)
 {
-    char b[256];
+    char b[512];
     snprintf(b, sizeof b,
              "{\"stage\": \"%s\", \"hardcore\": %d, \"frames\": %llu, \"reads\": %llu, \"requests\": %llu, \"failed\": %llu, "
-             "\"unlocks\": %llu}",
+             "\"unlocks\": %llu, \"badges\": {\"fetched\": %d, \"cached\": %d, \"failed\": %d, \"shown\": %d}}",
              s_stage, s_client ? rc_client_get_hardcore_enabled(s_client) : 0, (unsigned long long)c_frames,
              (unsigned long long)c_reads, (unsigned long long)c_requests, (unsigned long long)c_failed,
-             (unsigned long long)c_unlocks);
+             (unsigned long long)c_unlocks, c_badges_fetched.load(), c_badges_cached.load(), c_badges_failed.load(),
+             c_badges_shown);
     return b;
 }
 

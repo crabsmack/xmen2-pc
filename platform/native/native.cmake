@@ -157,6 +157,8 @@ endif()
 target_sources(XMen2Native PRIVATE "${CMAKE_SOURCE_DIR}/platform/native/achievements.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/http.cpp")
 target_include_directories(XMen2Native PRIVATE "${XMEN2_RC}/src")   # rhash/md5.h
+# the badges' PNGs: stb_image v2.30, vendored (MIT or public domain, platform/native/external/stb)
+target_include_directories(XMen2Native PRIVATE "${CMAKE_SOURCE_DIR}/platform/native/external/stb")
 target_link_libraries(XMen2Native PRIVATE xmen2_rcheevos)
 if(WIN32)
     target_link_libraries(XMen2Native PRIVATE winhttp)

@@ -65,10 +65,11 @@ sound = reversed
 The game's [RetroAchievements](https://retroachievements.org/game/80) set, the one made for the Mega
 Drive cartridge, unlocks as you play, in **casual mode** (RetroAchievements' softcore). Sign in once on
 the launcher's **Achievements** page with your RetroAchievements account; unlocks show at the bottom of
-the picture. Casual mode allows everything this port has, so every option, quick saves and rewind stay
-on. RetroAchievements doesn't take hardcore unlocks from ports yet, so the port never sends any. Online,
-each player earns their own, signed in on their own PC (or not at all); nothing about it has to match
-between players.
+the picture with the achievement's badge (fetched from RetroAchievements once and kept in `achievements/`
+beside the program). Casual mode allows everything this port has, so every option, quick saves and
+rewind stay on. RetroAchievements doesn't take hardcore unlocks from ports yet, so the port never
+sends any. Online, each player earns their own, signed in on their own PC (or not at all); nothing
+about it has to match between players.
 
 Your password goes to RetroAchievements once; `xmen2.ini` keeps your user name and the token
 RetroAchievements gives back, never the password (Sign out removes the token):

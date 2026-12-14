@@ -1547,7 +1547,8 @@ a frame at a time for up to a minute (xmen2.ini [rewind] seconds = 60; 0 turns i
 backwards ([rewind] sound = silent mutes it). Neither works online.
 Achievements: the game's RetroAchievements set, in casual mode. Sign in once on the launcher's
 Achievements page (xmen2.ini keeps your user name and RetroAchievements' token, never the
-password); unlocks show at the bottom of the picture. Every option, quick saves and rewind stay
+password); unlocks show at the bottom of the picture with the achievement's badge (fetched once
+into the achievements folder here). Every option, quick saves and rewind stay
 on; online, each player signs in on their own PC.
 The launcher's Controls page changes all of that for each player: which controller (any, a
 particular one, or none), a keyboard layout (arrows or W A S D, so two can share a keyboard), and
@@ -1792,7 +1793,9 @@ def package_licenses(dest: Path, sdl: bool) -> None:
              (common.ROOT / "platform" / "native" / "external" / "fonts" / "Karla-OFL.txt", "Karla-font-OFL.txt"),
              (common.ROOT / "platform" / "native" / "external" / "fonts" / "Roboto-LICENSE.txt", "Roboto-font-LICENSE.txt"),
              # RetroAchievements (platform/native/achievements.cpp): rcheevos, built into the program
-             (common.ROOT / "platform" / "native" / "external" / "rcheevos" / "LICENSE", "rcheevos-LICENSE.txt")]
+             (common.ROOT / "platform" / "native" / "external" / "rcheevos" / "LICENSE", "rcheevos-LICENSE.txt"),
+             # ... and its badges' PNGs: stb_image, built into the program
+             (common.ROOT / "platform" / "native" / "external" / "stb" / "LICENSE.txt", "stb_image-LICENSE.txt")]
     if sdl:
         pairs.append((engine / "SDL2" / "SDL2-2.28.5" / "COPYING.txt", "SDL2-COPYING.txt"))
     for src, name in pairs:
