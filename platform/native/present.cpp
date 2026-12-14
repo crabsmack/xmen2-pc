@@ -168,7 +168,7 @@ struct Snap {
                                      on, players 3-4's): x unshifted, players.cpp shifts as it draws */
     bool live[NT];                /* the table is drawn this frame (players 3-4's: players_p34_tables_shown) */
     int shift;                    /* ws_render_shift(): anchors and the region's x are unshifted */
-    uint8_t reg11, reg5, reg13;
+    uint8_t reg11, reg5, reg13, reg16;   /* reg16: the planes' sizes, the scroll's modulus */
 };
 static Snap s_prev, s_cur;
 
@@ -194,6 +194,7 @@ static void snap_now(Snap *s)
     s->reg11 = v->reg[11];
     s->reg5 = v->reg[5];
     s->reg13 = v->reg[13];
+    s->reg16 = v->reg[16];
     s->valid = true;
 }
 
@@ -206,13 +207,21 @@ static const uint8_t *ent(const Snap &n, int t, int s) { return !t && s < 80 ? n
 static int xoff(const Snap &n, int t, int s) { return !t && s < 80 ? 0 : -n.shift; }
 static int sx(const Snap &n, int t, int s) { return w16(ent(n, t, s) + 6) + xoff(n, t, s); }
 
-/* a wrapped scroll value moved fraction a of the way from p to c (or c: a cut) */
+/* a plane's size in pixels from register 16's two bits (32, 64 or 128 cells) */
+static int plane_px(int code) { return (code & 3) == 1 ? 512 : (code & 3) == 3 ? 1024 : 256; }
+
+/* a scroll value (10 bits) moved fraction a of the way from p to c (or c: a cut), its step taken on
+   the plane's own size `mod`: the VDP reads a scroll value modulo the plane, so 521 -> 1016 on a
+   512 px plane is 17 px left, not 495 right. Taken modulo 1024 (until 2026-12-14), every frame the
+   camera crossed a plane's edge was a "cut": its frames in between showed R_k early, a hitch at
+   high_fps (954 logic frames of the TAS, 2,841 pictures at 240 Hz; whole frames unchanged). Found
+   while checking for another port's flicker (a per-line scroll the game wraps within one period,
+   interpolated backwards): that one can't happen here, the TAS never leaves full-screen scroll. */
 static int lerp_wrap(int p, int c, double a, int mod)
 {
     int d = ((c - p) % mod + mod + mod / 2) % mod - mod / 2;
     if (d > SNAP_SCROLL || d < -SNAP_SCROLL) return c;
-    int v = p + (int)(a * d + (d >= 0 ? 0.5 : -0.5));
-    return ((v % mod) + mod) % mod;
+    return (c + (int)(a * d + (d >= 0 ? 0.5 : -0.5)) - d) & 0x3FF;
 }
 
 static bool hud_attr(int attr)
@@ -816,10 +825,10 @@ static void render_between(int i)
     /* the scroll: every line's A and B words, the VSRAM entries */
     for (int i2 = 0; i2 < 0x400; i2 += 2) {
         int p = w16(s_prev.hscroll + i2), c = w16(s_cur.hscroll + i2);
-        put16(&v->vram[(uint16_t)(s_span_hb + (uint32_t)i2)], (c & 0xFC00) | lerp_wrap(p & 0x3FF, c & 0x3FF, a, 1024));
+        put16(&v->vram[(uint16_t)(s_span_hb + (uint32_t)i2)], (c & 0xFC00) | lerp_wrap(p & 0x3FF, c & 0x3FF, a, plane_px(s_cur.reg16)));
     }
     for (int i2 = 0; i2 < GVDP_VSRAM_ENTRIES; i2++)
-        v->vsram[i2] = (uint16_t)((s_cur.vsram[i2] & 0xFC00) | lerp_wrap(s_prev.vsram[i2] & 0x3FF, s_cur.vsram[i2] & 0x3FF, a, 1024));
+        v->vsram[i2] = (uint16_t)((s_cur.vsram[i2] & 0xFC00) | lerp_wrap(s_prev.vsram[i2] & 0x3FF, s_cur.vsram[i2] & 0x3FF, a, plane_px(s_cur.reg16 >> 4)));
     /* the sprites: back from R_k's position by (1 - a) of their step */
     for (const Plan &pl : *s_span_plan) {
         const uint8_t *c = ent(s_cur, pl.t, pl.slot);
