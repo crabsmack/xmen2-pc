@@ -2160,8 +2160,8 @@ Criteria, rulings (R1-R10) and the measurement contract: xmen2disasm `docs/phase
   0-1 of 2,508 per seat (was 3-28) and w-sentinels 0-1 of 4,433 (was 17-41), no rollbacks left
   under `mid` (the seats line up inside the 83 ms delay; om-bad's 120 ms still rolls back).
 - **The cushion after a correction** (2026-12-17): after a rollback recomp-net's scheduler predicts
-  nothing until the remote's inputs lead by enough again (its cushion rebuild), and meanwhile the seat
-  runs at the pace they arrive: a stutter. "Enough" is D-1 or, less, what the link's transit leaves
+  nothing until the remote's inputs lead by enough again (its cushion rebuild, a "hold"), and meanwhile
+  the seat runs at the pace they arrive. "Enough" is D-1 or, less, what the link's transit leaves
   ("ACH", the achievable lead). With auto-delay off (our fixed D = 5) the library never estimated transit
   (`transit_est=0.00` in every log), so it waited for D-1, which a link with real transit reaches only by
   chance. Our own sessions had shown it all along, in `runner.log`, and nothing bounded it: om-bad of the
@@ -2175,6 +2175,16 @@ Criteria, rulings (R1-R10) and the measurement contract: xmen2disasm `docs/phase
     11.0 / 0.48 s (scene 12), 2.7 / 0.75 s (scene 22); holds over 3 s 9 / 0; the new one's medians
     0.42-0.48 s. 0 desyncs in all eight. Corrections 6 -> 12, 7 -> 12, 14 -> 11 and 26 -> 25: predicting
     resumes sooner, so more is predicted.
+  - **A hold isn't a stutter by itself.** It costs time only where inputs come late: in the same day's
+    phase run w-clone held 21.6 s (its link leaves lead 2, the play sat at 0-1) at full speed, 1-2 late
+    frames of 3,508. So old / new were measured again by what a player sees, four stage inputs (1, 12, 22,
+    34) a link, two seats, side by side: late frames 0.16 / 0.02%, then 0.02 / 0.02% with each of two more
+    seeds (50 ms, 10 jitter, 2% loss); 0.51 / 0.71% (70, 25, 5%); 10.9 / 11.0% (120, 40, 10%). Speed on
+    the last two 52 / 52 and 29 / 29 ticks/s (60 is full), no slower inside holds than outside. The long
+    holds are gone (14 over 3 s on the worst link -> 0); **no run shows the play smoother for it**.
+  - Open: past ~83 ms one way (D) the game slows on both libraries. The late frames' logs show the
+    scheduler's wait before it predicts (20-50 ms a frame), which is a setting of its own
+    (RBE_RB_INVENT_GRACE_MS; 0 was worse in an earlier test, above). Not looked into further.
   - `xmen2check.py netplay` reports each seat's `cushion` (`full`, `held`, `median_ms`, `max_ms`, `over`
     = holds over 3 s); no criterion fails on it yet.
   - NP_VERSION 7: the library's episodes and repairs changed, so older versions are refused.
