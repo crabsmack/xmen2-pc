@@ -26,7 +26,7 @@ grant any rights in the original game.
 | [superzazu/z80](https://github.com/superzazu/z80) | Z80 sound CPU | MIT |
 | [SDL2](https://libsdl.org) | Window, input, audio | zlib |
 | [libjuice](https://github.com/paullouisageneau/libjuice) | ICE / NAT traversal for netplay | MPL-2.0, v1.7.2 unmodified (fetched by recomp-net's CMake from the link) |
-| [recomp-net](https://github.com/RetroPortingToolKit/recomp-net) | Netplay transport | MIT |
+| [recomp-net](https://github.com/RetroPortingToolKit/recomp-net) | Netplay: sessions, transports, the rollback driver | MIT; [our fork](https://github.com/crabsmack/recomp-net/tree/fixed-delay-transit-upstream) with one fix (the link's transit measured with a fixed input delay) |
 | [rbengine](https://github.com/RetroPortingToolKit/rbengine) | Rollback snapshot ring for netplay | MIT |
 | [minicoro](https://github.com/edubart/minicoro) | The game fiber's context switch | Unlicense or MIT-0 (LuaCoco parts: MIT) |
 | [Dear ImGui](https://github.com/ocornut/imgui) (Omar Cornut) | The launcher's interface, v1.92.9b vendored in `platform/native/external/imgui/` | MIT |

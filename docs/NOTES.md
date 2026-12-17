@@ -2159,6 +2159,30 @@ Criteria, rulings (R1-R10) and the measurement contract: xmen2disasm `docs/phase
   time, then asks, and a hold moves the clock (the played window's too: host_slip): alone, w-clone
   0-1 of 2,508 per seat (was 3-28) and w-sentinels 0-1 of 4,433 (was 17-41), no rollbacks left
   under `mid` (the seats line up inside the 83 ms delay; om-bad's 120 ms still rolls back).
+- **The cushion after a correction** (2026-12-17): after a rollback recomp-net's scheduler predicts
+  nothing until the remote's inputs lead by enough again (its cushion rebuild), and meanwhile the seat
+  runs at the pace they arrive: a stutter. "Enough" is D-1 or, less, what the link's transit leaves
+  ("ACH", the achievable lead). With auto-delay off (our fixed D = 5) the library never estimated transit
+  (`transit_est=0.00` in every log), so it waited for D-1, which a link with real transit reaches only by
+  chance. Our own sessions had shown it all along, in `runner.log`, and nothing bounded it: om-bad of the
+  2026-12-14 phase run held 54.9 s, om-f10 21.4 s.
+  - **Fix**: the fork `crabsmack/recomp-net`, branch `fixed-delay-transit-upstream` (8021a9f): the
+    estimate is made with the controller off too (D still never moves), on top of upstream's main of
+    2026-12-15 (66 commits past the old pin 2103d5e: safer rollback baselines and repairs, a lost
+    peer noticed per seat, boot digests recovered). Its opt-ins (telemetry, strict corrections) stay off.
+  - **Measured**, two seats on `bad` (120 ms, 40 ms jitter, 10% loss), old / new library, the same inputs
+    side by side: longest hold 15.6 / 0.59 s (scenario-options-menu), 27.5 / 0.59 s (scene 1),
+    11.0 / 0.48 s (scene 12), 2.7 / 0.75 s (scene 22); holds over 3 s 9 / 0; the new one's medians
+    0.42-0.48 s. 0 desyncs in all eight. Corrections 6 -> 12, 7 -> 12, 14 -> 11 and 26 -> 25: predicting
+    resumes sooner, so more is predicted.
+  - `xmen2check.py netplay` reports each seat's `cushion` (`full`, `held`, `median_ms`, `max_ms`, `over`
+    = holds over 3 s); no criterion fails on it yet.
+  - NP_VERSION 7: the library's episodes and repairs changed, so older versions are refused.
+  - rbengine stays at 2a03e73 (upstream has moved; nothing here needs it).
+- **Sprites the 16:9 view's shift puts on x 0** (checked 2026-12-17, no change): the VDP takes a sprite
+  at x 0 as a mask for its lines, so shift_vram moving one there would hide others. A probe over the whole
+  TAS, two late fuzz branches and the 23 stage inputs in 16:9: 0 such sprites, and the game itself uses
+  no x-0 masks (1 entry a run, the empty table at power-on).
 - **Recording a capture** (video with sound, for showing the port): a headless run of a stage input
   (`--benchmark N --input-script game/mp_inputs/sceneS.input --scene S --session 1 --options ...`)
   with `XMEN2_SHOTS=first,...,last` + `XMEN2_DUMP_DIR` (fNNNNNN.bmp per runner frame) and

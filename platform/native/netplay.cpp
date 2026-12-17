@@ -59,7 +59,7 @@ void     main_np_write_rows(uint64_t upto);
 
 #define NP_PAD_MASK 0x0FFFu
 #define NP_PERIOD_US 16688.9   /* NTSC: 262 lines of 3420 master clocks at 53.693175 MHz */
-#define NP_VERSION "xmen2-native-netplay-6"   /* 2: the digest without the picture's state (R12); 3: v1.0.1, the
+#define NP_VERSION "xmen2-native-netplay-7"   /* 2: the digest without the picture's state (R12); 3: v1.0.1, the
                                                  game with players 3-4 changed (enemies' targets, player 2's
                                                  pick, the camera with none in play); 4: v1.1.0, again (the
                                                  four-column select, the panels redrawn on a player 1-2's join);
@@ -68,12 +68,16 @@ void     main_np_write_rows(uint64_t upto);
                                                  floor-segment code counts them as players (v1.2.0);
                                                  6: Magneto's last phase starts at the camera's limit
                                                  with widescreen_gameplay (MagnetoBoss_StateWaitCamera),
-                                                 and the start_stage option (sealed with the others) */
+                                                 and the start_stage option (sealed with the others);
+                                                 7: the rollback library brought up to date (recomp-net 8021a9f:
+                                                 its episodes and repairs changed), the game unchanged */
 
 /* The input delay D is 5 ticks (83 ms), the rollback driver's own floor, and stays there: the
    scheduler's auto-delay (which would grow D with the link's latency, to 150 ms on the `mid`
    profile) is off unless RBE_RB_AUTO_DELAY says otherwise, so a link slower than the cushion is
-   predicted and rolled back, not added to every player's input lag. */
+   predicted and rolled back, not added to every player's input lag. The link's transit is measured all
+   the same (our recomp-net fork): the cushion rebuild after a correction waits for what the link can
+   give, not for D-1 (NOTES "The cushion after a correction"). */
 static struct {
     bool on;
     std::string transport = "lan", bind, peer, json_path, sig_dir;

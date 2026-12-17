@@ -1947,6 +1947,20 @@ def parse_kv(text: str) -> dict[str, str]:
     return dict(kv.split("=", 1) for kv in text.split(",") if "=" in kv)
 
 
+CUSHION_HOLD_MAX_MS = 3000
+
+
+def cushion_holds(text: str) -> dict:
+    """A seat's log: recomp-net's cushion rebuilds after corrections. Until the remote's inputs lead by
+    enough again a seat predicts nothing and runs at the pace they arrive, which a player sees as a
+    stutter: `full` came back at once, `held` after a wait (the waits' median and longest in ms, and how
+    many passed CUSHION_HOLD_MAX_MS). NOTES "The cushion after a correction"."""
+    held = sorted(int(x) for x in re.findall(r"rbe: cushion rebuilt ACH\b.*?\bheld=(\d+)ms", text))
+    return {"full": len(re.findall(r"rbe: cushion rebuilt FULL\b", text)), "held": len(held),
+            "median_ms": held[len(held) // 2] if held else 0, "max_ms": held[-1] if held else 0,
+            "over": sum(h > CUSHION_HOLD_MAX_MS for h in held)}
+
+
 def cmd_netplay(a) -> dict:
     """Phase 7 (P7-multiplayer.md "The contract"): N processes of the release runner on loopback (or a
     Windows/WSL pair), seat i playing pad column i+1 of --input, seat 0 hosting (--options, --session
@@ -2063,7 +2077,8 @@ def cmd_netplay(a) -> dict:
                       "sync_csv": str(d / "sync.csv"), "digest_csv": str(d / "digest.csv"),
                       "options": j.get("options"), "rollbacks": j.get("rollbacks"), "max_rollback": j.get("max_rollback"),
                       "late_frames": j.get("late_frames"), "frames": j.get("frames"), "episodes": j.get("episodes"),
-                      "replayed_ticks": j.get("replayed_ticks"), "log": str(d / "runner.log")})
+                      "replayed_ticks": j.get("replayed_ticks"), "log": str(d / "runner.log"),
+                      "cushion": cushion_holds((d / "runner.log").read_text(encoding="utf-8", errors="replace"))})
         if p.returncode == 0 and not a.keep_runner:
             shutil.rmtree(d / "runner", ignore_errors=True)
     return {"ok": all(s["exit"] == 0 for s in seats), "seats": seats, "frames": frames,
