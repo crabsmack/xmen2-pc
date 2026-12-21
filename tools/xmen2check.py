@@ -198,7 +198,7 @@ def script_frames(path: Path) -> int:
 
 
 def csv_rows(p: Path) -> int:
-    return sum(1 for _ in open(p)) - 1 if p.exists() else 0
+    return sum(1 for _ in open(p, "rb", buffering=common.READ_BUF)) - 1 if p.exists() else 0
 
 
 def input_pads(path: Path) -> list[str]:
@@ -217,7 +217,7 @@ def input_pads(path: Path) -> list[str]:
 
 def sync_frames(ref: Path) -> list[int]:
     import csv as _csv
-    with open(ref / "sync.csv", newline="") as f:
+    with open(ref / "sync.csv", newline="", buffering=common.READ_BUF) as f:
         return [int(r["frame"]) for r in _csv.DictReader(f)]
 
 
@@ -1889,8 +1889,13 @@ def package_linux(a) -> dict:
         for p in files:
             info = zipfile.ZipInfo(p.relative_to(stage).as_posix())
             info.external_attr = ((0o755 if p.name == "xmen2" else 0o644) | 0o100000) << 16
+            # made on Unix: a ZipInfo made on Windows says MS-DOS, and a reader that trusts the made-on
+            # system ignores the Unix mode then (the Rust zip crate gives 0o664, so RecompLauncher's
+            # program search found no executable; every Linux zip through v1.8.0 had it)
+            info.create_system = 3
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, p.read_bytes())
+    zip_modes = linux_zip_modes(zpath)
     rom = common.ROM.read_bytes()
     index = romscan.rom_index(rom)
     windows = {p.relative_to(stage).as_posix(): romscan.scan(p.read_bytes(), rom, index) for p in files}
@@ -1922,13 +1927,35 @@ def package_linux(a) -> dict:
     n = wsl(f"{x} --netplay --json", timeout=120)
     netplay = next((json.loads(l) for l in reversed(n.stdout.splitlines()) if l.startswith("{")), None)
     ok = (nwin == 0 and smoke["rom"]["exit"] == 0 and smoke["rom"]["benchmark"] and smoke["wrong_rom"]["exit"] == 2
-          and smoke["wrong_rom"]["refused"] and t.returncode == 0 and sync.is_file() and glibc["ok"])
-    return {"ok": ok, "platform": "linux", "zip": str(zpath), **{k: glibc[k] for k in
+          and smoke["wrong_rom"]["refused"] and t.returncode == 0 and sync.is_file() and glibc["ok"]
+          and zip_modes["ok"])
+    return {"ok": ok, "platform": "linux", "zip": str(zpath), "zip_modes": zip_modes, **{k: glibc[k] for k in
             ("glibc", "glibc_floor", "glibc_max", "build_glibc", "distro")},
             "files": [p.relative_to(stage).as_posix() for p in files], "rom_windows": nwin,
             "rom_window_hits": {k: v for k, v in windows.items() if v}, "smoke": smoke,
             "tas_sync": str(sync), "tas_frames": frames, "tas_exit": t.returncode, "options": opts,
             "netplay": netplay if n.returncode == 0 else None}
+
+
+def linux_zip_modes(zpath: Path) -> dict:
+    """The Linux zip read back as a reader that trusts the made-on system sees it: every entry made on
+    Unix (create_system 3), the runner executable (0o111), nothing else executable. A zip written the
+    old way (made on MS-DOS) fails here."""
+    import zipfile
+    bad = []
+    runner_mode = None
+    with zipfile.ZipFile(zpath) as z:
+        for i in z.infolist():
+            mode = i.external_attr >> 16 & 0o777 if i.create_system == 3 else None
+            if i.filename == "xmen2":
+                runner_mode = mode
+            if i.create_system != 3:
+                bad.append(f"{i.filename}: made on system {i.create_system}, not Unix")
+            elif (i.filename == "xmen2") != bool(mode & 0o111):
+                bad.append(f"{i.filename}: mode {mode:o}")
+    if runner_mode is None:
+        bad.append("no executable runner `xmen2`")
+    return {"ok": not bad, "runner_mode": f"{runner_mode:o}" if runner_mode is not None else None, "bad": bad[:10]}
 
 
 def free_udp_ports(n: int) -> list[int]:

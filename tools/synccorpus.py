@@ -37,7 +37,7 @@ FB = "fb_fnv1a64"
 
 
 def rows(p: Path, cols: tuple) -> list[tuple]:
-    with open(p, newline="") as f:
+    with open(p, newline="", buffering=common.READ_BUF) as f:
         return [(int(r["sync"]), *(r[c] for c in cols)) for r in csv.DictReader(f)]
 
 
@@ -98,7 +98,7 @@ def main() -> int:
     for kv in a.env:
         k, _, v = kv.partition("=")
         env[k] = v
-    size = {r: sum(1 for _ in open(refs / f"{r}-recomp-sync" / "sync.csv")) for r in runs}
+    size = {r: sum(1 for _ in open(refs / f"{r}-recomp-sync" / "sync.csv", "rb", buffering=common.READ_BUF)) for r in runs}
 
     gate = common.MemGate()
 

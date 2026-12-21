@@ -49,6 +49,11 @@ def lower_priority() -> None:
 
 lower_priority()
 
+# Low I/O priority is rationed per request (a handful to tens of reads a second under load), so a file
+# of megabytes read line by line in the default 8 KiB pieces can crawl when the disk is busy: readers of
+# the corpus's sync.csv and the like take this buffer (`open(..., buffering=READ_BUF)`)
+READ_BUF = 1 << 20
+
 
 def sha1(p: Path) -> str:
     return hashlib.sha1(p.read_bytes()).hexdigest()

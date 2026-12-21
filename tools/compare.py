@@ -26,7 +26,7 @@ def ref_runs() -> Path:
 
 
 def load(p: Path) -> dict[int, dict[str, str]]:
-    with open(p, newline="") as f:
+    with open(p, newline="", buffering=common.READ_BUF) as f:
         return {int(r["frame"]): r for r in csv.DictReader(f)}
 
 

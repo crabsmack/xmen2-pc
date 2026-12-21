@@ -51,12 +51,12 @@ def corpus_runs(refs: Path) -> list[str]:
 
 def sync_count(refs: Path, run: str) -> int:
     """The run's sync points (= frame-synchronous runner frames)."""
-    with open(refs / f"{run}-recomp-sync" / "sync.csv", "rb") as f:
+    with open(refs / f"{run}-recomp-sync" / "sync.csv", "rb", buffering=common.READ_BUF) as f:
         return sum(1 for _ in f) - 1
 
 
 def sync_rows(p: Path) -> dict[int, tuple[str, ...]]:
-    with open(p, newline="") as f:
+    with open(p, newline="", buffering=common.READ_BUF) as f:
         return {int(r["sync"]): tuple(r[c].lower() for c in COMPARED) for r in csv.DictReader(f)}
 
 
