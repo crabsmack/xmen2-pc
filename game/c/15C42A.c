@@ -47,6 +47,9 @@ void Pause_HandleInput(void)
 						g_ProgressFlags |= 0x20;
 						g_P1Lives = 0x63;
 						g_P2Lives = 0x63;
+#if defined(XMEN2_NATIVE)
+						P34_CheatLives(0x63);	/* phase 7: players 3-4 too */
+#endif
 						break;
 					case 3:
 						Snd_Stop(0x36);
@@ -84,6 +87,9 @@ void Pause_HandleInput(void)
 						Snd_Play(0x4F);
 						g_P1Lives = 0x63;
 						g_P2Lives = 0x63;
+#if defined(XMEN2_NATIVE)
+						P34_CheatLives(0x63);
+#endif
 						g_ProgressFlags |= 0x27F0;
 						break;
 					}
@@ -108,6 +114,9 @@ void Pause_HandleInput(void)
 						g_Player1.health = 0x900;
 					if (g_Player2.health > 0)
 						g_Player2.health = 0x900;
+#if defined(XMEN2_NATIVE)
+					P34_CheatHealth(0x900);
+#endif
 				} else {
 					g_PauseCheatCode = 1;
 					if (g_Pad2Raw == 0xC)
@@ -219,6 +228,9 @@ void Pause_HandleInput(void)
 						g_Player1.health = 0x7FFF;
 					if (g_Player2.health > 0)
 						g_Player2.health = 0x7FFF;
+#if defined(XMEN2_NATIVE)
+					P34_CheatHealth(0x7FFF);	/* phase 7: players 3-4 too (GitHub issue #9) */
+#endif
 				} else {
 					g_PauseCheatCode = 8;
 					if (g_Pad2Raw == 0xC)
@@ -233,4 +245,8 @@ void Pause_HandleInput(void)
 		g_PauseExit = 1;
 	if (g_Player2.health > 0 && (g_Pad2Latch & 0x80))
 		g_PauseExit = 1;
+#if defined(XMEN2_NATIVE)
+	if (g_opt.players > 2 && P34_StartLatched())	/* phase 7: a player 3-4 can pause (Pause_Check), so end it too */
+		g_PauseExit = 1;
+#endif
 }

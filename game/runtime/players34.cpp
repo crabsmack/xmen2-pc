@@ -499,6 +499,35 @@ extern "C" int P34_AnyHealth(void)
 	return 0;
 }
 
+/* every live player 1-4: the original's "both players alive" tests become "two or more" */
+extern "C" short P34_InPlay(void)
+{
+	return (short)((IS_ALIVE(&g_Player1) ? 1 : 0) + (IS_ALIVE(&g_Player2) ? 1 : 0) + P34_AliveCount());
+}
+
+/* The pause cheats (Pause_HandleInput) on players 3-4 as on players 1-2: health (the health
+   cheat's $900, the invincibility cheat's $7FFF) for each with health, and the lives cheats' 99 */
+extern "C" void P34_CheatHealth(short health)
+{
+	for (int k = 3; k <= 2 + P34_COUNT; k++)
+		if (PLAYER34(k)->health > 0) PLAYER34(k)->health = health;
+}
+
+extern "C" void P34_CheatLives(short lives)
+{
+	for (int k = 3; k <= 2 + P34_COUNT; k++)
+		g_PX[k - 3].lives = lives;
+}
+
+/* Pause_HandleInput's end of the pause: a player 3-4 with health whose Start was latched (as
+   players 1-2's; a player 3-4 can pause, so it can unpause) */
+extern "C" int P34_StartLatched(void)
+{
+	for (int k = 3; k <= 2 + P34_COUNT; k++)
+		if (PLAYER34(k)->health > 0 && (g_PX[k - 3].padLatch & 0x80)) return k;
+	return 0;
+}
+
 extern "C" int P34_StartPressed(void)
 {
 	for (int k = 3; k <= 2 + P34_COUNT; k++)

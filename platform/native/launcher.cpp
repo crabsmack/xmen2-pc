@@ -133,7 +133,10 @@ const std::vector<Shown> &shown_table()
          "Three or four players, a controller each (in the order they are plugged in): players 3 and 4 join at the player "
          "select, with their own panels, and the camera keeps everyone in view.",
          {{"2", "1-2 (original)"}, {"3", "Up to 3"}, {"4", "Up to 4"}}, false},
-        {"full_rate_2p", "Gameplay", "Two players at 60 fps", "Two players at the full 60 frames a second; the original halves it.", {}, true},
+        {"full_rate_2p", "Gameplay", "Two or more players at 60 fps",
+         "Two or more players at the full 60 frames a second; the original halves it (30) whenever two are in. "
+         "Auto: on when playing.",
+         {{"0", "Off: 30 with two or more (original)"}, {"1", "On"}}, false, "0"},
         {"widescreen_gameplay", "Gameplay", "Wide gameplay",
          "With the 16:9 view: enemies wake and appear across the wide view, and the camera keeps it inside the stage.", {}, true},
         {"magneto_flight", "Gameplay", "Magneto steers while hovering",
@@ -184,6 +187,7 @@ std::string stage_label(const std::string &v)
 /* what `auto` will be on this display (options.cpp options_detect_display's rule), "" if unknown */
 std::string auto_here(const char *key)
 {
+    if (!strcmp(key, "full_rate_2p")) return "1";   /* auto: on in every played run, which the launcher starts */
     if (!strcmp(key, "widescreen") && g_disp_w > 0 && g_disp_h > 0) return g_disp_w * 2 > g_disp_h * 3 ? "16:9" : "0";
     if (!strcmp(key, "high_fps") && g_disp_hz > 0) {
         static const int common[] = {60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 280, 360, 480};
@@ -202,6 +206,7 @@ std::string value_label(int i, const std::string &v)
         std::string a = auto_here(key);
         if (!strcmp(key, "widescreen") && !a.empty()) return a == "0" ? "Auto (4:3 on this display)" : "Auto (16:9 on this display)";
         if (!strcmp(key, "high_fps") && !a.empty()) return a == "0" ? "Auto (off: a 60 Hz display)" : "Auto (" + a + " Hz on this display)";
+        if (!strcmp(key, "full_rate_2p")) return "Auto (on)";
     }
     if (const Shown *s = shown(key))
         for (const ValLabel &l : s->vals)

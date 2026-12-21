@@ -2889,6 +2889,89 @@ no Start) for the rest of its length, 8 seeds a stage, 184 runs. Old against new
 counters equal, the one that differs is AvalonA3's above. The sweep changes the game with three or
 more players; NP_VERSION 5 (d396db9) isn't released yet, so it isn't bumped again.
 
+### What players 1-2 get and players 3-4 didn't (GitHub issue #9, 2026-12-21)
+
+- **Why.** Issue #9 (four players, one controller for all four): "invincible cheat only aplies to
+  player 1 and 2". The user: look at it "as a class of problems where we should make sure that if
+  people are playing 3 and 4 player, all the things they would expect to apply to all of them and not
+  just 1 and 2 player". R11 (c) and the slot sweep had covered the enemies, hazards and the
+  floor-segment tests; this sweep is the rest.
+- **How it was found.** Every game/c file that names player 2 (`g_Player2`, `g_P2*`) and has no
+  players 3-4 handling (`P34_`, `GROUP_`, `IS_PLAYER_OBJ`, `g_opt.players`): 45 of 170. Most need
+  nothing: the characters' Inits and Player2_Set* run in a player 3-4's context, so their
+  `g_P2VramTile` / `g_P2HasMeter` are theirs; the comments naming "g_Player1 or g_Player2" are
+  hooks already called through P34_Each; `other` in XClimber_PlaceAtSafePos is never used; the
+  SpaceA1 switch keeps its player in a register nothing reads.
+- **Fixed** (natively, all under `g_opt.players > 2` or a loop over no players, so `players=2` is
+  unchanged: the gate's TAS trace is equal; the 23 four-player stage inputs, v1.8.0 against the fix,
+  have the same [pos] rows every 10 frames and the same mp counters, as none of them meets a change):
+  - The pause cheats (Pause_HandleInput, 15C42A): invincibility ($7FFF) and health ($900) for
+    players 3-4 with health, the lives codes' 99 for their lives (P34_CheatHealth, P34_CheatLives).
+    Checked: `players=3`, player 1 enters the invincibility code and applies it: players 1-3 at
+    32767; the health code: all three at 2304 ($900). The [pos] diagnostic (XMEN2_MP_POS) now prints
+    each player's health (hp, the object's +$68) and g_FrameCounter (fc, still while paused).
+  - **The pause's end.** A player 3-4 can pause (Pause_Check) but only players 1-2's Start ended it:
+    with players 1-2 out, a pause by player 3 or 4 never ended. Pause_HandleInput takes a player 3-4
+    with health whose Start is latched (P34_StartLatched), and Pause_Loop drops their latched
+    buttons as it does pads 1-2's (else the Start that paused would end it at once). Checked: player 3
+    pauses, presses Start again, then player 1 holds Right: v1.8.0's player 1 never moves (still
+    paused), the fix's walks 280 px.
+  - **The camera with players 1-2 out** (Cam_DefaultUpdate, 161816): `g_CamActive` was "player 1 or
+    2 alive", so with only players 3-4 left the default camera stopped (SpaceA1's own camera had the
+    players 3-4 test since M4; the default one never did). Checked: the stage inputs with pads 1-2
+    idle from frame 700 (players 1-2 killed, players 3-4 play on): scene 7 has 3,540 frames of only
+    players 3-4; the camera moved in 1 of 354 sampled rows on v1.8.0, 48 with the fix, and settles on
+    them (x 3306 -> 3365). The other 22 inputs never get there (players 3-4 die first, or nobody does).
+  - The camera's look up/down clamps (Cam_ClampLookToPlayers, Cam_StepLookDown/Up) keep players 3-4
+    in the dead zone too.
+  - Beast's upward swipe (Beast_StateUpAttack) throws any other player standing on him (players 3-4
+    in their context), not only player 1 or 2.
+  - Cyclops_ResetBeams (a scene's end) ends a player 3-4 Cyclops's beam and clears g_P34BeamTable.
+  - SpaceB1's and CloneA5's camera starts: "both players alive" is "two or more in play" (P34_InPlay).
+- **Left as they are** (the user's call or no effect):
+  - The friendly-fire cheat (Player2_MakeHostile: player 2 moves to the enemy hit lists, palette
+    line 3) needs a rule for four players (everyone against everyone doesn't fit the two-sided hit
+    lists; teams would). Not built: the user's call.
+  - SiberiaB1's opening restarts the stage music for two players when player 2 joins; a player 3-4
+    joining first doesn't. The music's parts with players 3-4 are R9's; not changed.
+  - Pause_LinkSprites (the pause's sprite list ends after players 1-2's): players 3-4 are drawn from
+    their own tables, so nothing to change.
+- **full_rate_2p = auto** (the user, the same day, on #9's slowdown: "have full rate 2 player
+  defaulting on"). The original halves the frame rate whenever two (with players 3-4: two or more)
+  are in. `auto`, the new default, is on in a played run and off with no window, as `high_fps` and
+  `widescreen`, so every headless check still plays the original (phase 6 E2's P6_AUTO takes it in
+  xmen2disasm). Online the host's resolved value is sealed (options_set_played runs before the window
+  opens, so the log's options line and the seal have it). Checked: a played run (SDL dummy video)
+  logs `"full_rate_2p": "1"`, `full_rate_2p=0` gives 0, a headless run 0; launcher_check's play case
+  plans 1 and writes nothing to xmen2.ini (only changed options are). NP_VERSION 8.
+
+### A seat that leaves (a RecompLauncher report's log, 2026-12-21)
+
+- **The log** (report of 2026-12-05, v1.7.0, Linux, the host of a two-player LAN-code session, 27
+  minutes): healthy throughout (speed 100%, 7 late frames, rtt 21 ms; the guest's lead crept from 2
+  to 4 ticks, one tick per ~15 minutes of clock drift). At the end the guest stopped sending on the
+  player select; the host predicted 9 ticks, froze (`pcap FREEZE`, frame 96637, ~1613 s), and about
+  9 s later it was aborted from outside (`[crash] signal 6` at 1621.4 s, in poll; nothing in the
+  game calls abort: most likely the desktop's not-responding handling, or the player). One `RB chain stall ... ADVISORY` at tick 56351 (the
+  seats' confirmed digests differed once, unresolved for 300 ms, not acted on); no other sign of a
+  desync in the remaining 11 minutes. Not followed up: whether v1.8.0's recomp-net update (NP 7)
+  changes it is unknown (one line, no guest log).
+- **The cause**: nothing ended a played session when a peer went. A played seat sent no BYE when
+  it quit (only the harness's drain sends one), and netplay_run never asked recomp-net whether a peer
+  was still there (`rnet_session_peer_slot_disconnected`), so the host held its last frame forever,
+  and while held its window wasn't pumped (not responding). Reproduced on v1.8.0: two headless seats,
+  the guest killed by PID at 20 s: the host still frozen 90 s later.
+- **The fix** (netplay.cpp): a played seat sends BYE at exit (np_bye); check_peers (4 times a
+  second) ends the session on a peer's BYE ("player N left the game", exit 0) or 15 s with nothing
+  from it (recomp-net's floor: "lost the connection to player N", exit 9), with a message box when
+  played; the harness's drain BYEs are ignored there (its own end). A played seat held over 2 s shows
+  the waiting screen (host_wait_screen: the window answers, Esc or close quits).
+  XMEN2_NP_QUIT_TICK=N makes a played seat quit at live tick N (testing). Checked: headless, the
+  guest killed: the host ends 15.2 s later (exit 9); played (SDL dummy video), the guest quitting at
+  tick 600: the host ends 0.2 s later with "Online play stopped: player 2 left the game"; the guest
+  killed: 15.2 s, "lost the connection". The harness's sessions (2 seats lan, 60 ms, 2% loss; 4
+  seats hub, players=4 at Apocalypse, 40 ms, 1% loss) end as before, every seat's digest equal.
+
 ### Ideas, not scheduled: costumes, duplicates, more players, own cameras (2026-10-27)
 
 Research and mock-ups only, no code. Costumes wait on the user: the palettes are the user's to

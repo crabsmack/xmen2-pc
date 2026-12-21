@@ -28,6 +28,15 @@ void Cam_StepLookDown(Camera *self)
 			topY = g_Player1.y;
 		if (IS_ALIVE(&g_Player2))
 			topY = MIN(topY, g_Player2.y);
+#if defined(XMEN2_NATIVE)
+		{	/* phase 7: the highest of players 3-4 too */
+			int k;
+
+			for (k = 3; k <= g_opt.players; k++)
+				if (IS_ALIVE(PLAYER34(k)))
+					topY = MIN(topY, PLAYER34(k)->y);
+		}
+#endif
 		top = topY >> 8;
 		scr = top - c->y;
 		limit = scr - c->lookMinScrY;

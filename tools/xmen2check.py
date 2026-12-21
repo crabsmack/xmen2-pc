@@ -1578,8 +1578,9 @@ The picture, by default as your display allows (auto); widescreen=0,high_fps=0 f
                         whole multiple that fits, sharp, with a border. nearest: fills the
                         window, sharp, but some pixels a screen pixel wider than others.
                         At an exact multiple (the 3x window) all three are the same
+Two or more players at the full 60 frames a second by default (auto); full_rate_2p=0 for
+the original's half rate (30 whenever two or more are in).
 Enhancements, each off unless you turn it on:
-    full_rate_2p=1      two players at the full 60 frames a second (the original halves it)
     widescreen_gameplay=1  with widescreen: enemies wake and appear across the wide view, and
                         the camera keeps the wide view inside the stage (changes the game)
     players=4          three or four players (players=3 or 4; the original: 2): players 3

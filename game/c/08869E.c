@@ -10,7 +10,11 @@ void CloneA5_InitCamera(void)
 
 	cam = g_Camera = (Camera *)(*CLASS(Tbl_Camera_vtable)->method[1])(CLASS(Tbl_Camera_vtable),
 		CloneA5_CamSetHooks);	/* Cam_New */
+#if defined(XMEN2_NATIVE)
+	if (g_opt.players > 2 ? P34_InPlay() >= 2 : IS_ALIVE(&g_Player1) && IS_ALIVE(&g_Player2)) {	/* phase 7: two or more in play */
+#else
 	if (IS_ALIVE(&g_Player1) && IS_ALIVE(&g_Player2)) {
+#endif
 		g_CloneA5CamFlags = 0;
 		g_FgScrollX = 0x7D8;
 		cam->x = 0x7F0;

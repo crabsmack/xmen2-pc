@@ -31,6 +31,17 @@ void Cam_ClampLookToPlayers(Camera *cam)
 			topY = MIN(topY, g_Player2.y);
 			bottomY = MAX(bottomY, g_Player2.y);
 		}
+#if defined(XMEN2_NATIVE)
+		{	/* phase 7: players 3-4 kept inside the dead zone too */
+			int k;
+
+			for (k = 3; k <= g_opt.players; k++)
+				if (IS_ALIVE(PLAYER34(k))) {
+					topY = MIN(topY, PLAYER34(k)->y);
+					bottomY = MAX(bottomY, PLAYER34(k)->y);
+				}
+		}
+#endif
 		topPix = topY >> 8;
 		botPix = bottomY >> 8;
 		maxCamY = topPix - c->deadTop;

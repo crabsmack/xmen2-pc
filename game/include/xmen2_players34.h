@@ -99,6 +99,10 @@ char P34_AfterScene(char *withHealth);	/* health carried, a life spent or out of
 /* in a level */
 short P34_AliveCount(void);		/* players 3-4 present and alive */
 int  P34_AnyHealth(void);		/* a player 3-4 has health */
+short P34_InPlay(void);			/* live players 1-4 */
+void P34_CheatHealth(short health);	/* Pause_HandleInput's health cheats: each player 3-4 with health */
+void P34_CheatLives(short lives);	/* and its lives cheats */
+int  P34_StartLatched(void);		/* a player 3-4 with health latched Start (the pause's end), else 0 */
 void P34_KillAll(void);			/* SpaceA1's lift crash: theirs too */
 int  P34_MusicVoice(int k);		/* R9: Player_MusicVoice of player k (3, 4) */
 short P34_MusicCount(short n);		/* Music_SetPlayerParams's $A: n with players 3-4, at most 2 */

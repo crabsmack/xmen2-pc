@@ -59,7 +59,7 @@ void     main_np_write_rows(uint64_t upto);
 
 #define NP_PAD_MASK 0x0FFFu
 #define NP_PERIOD_US 16688.9   /* NTSC: 262 lines of 3420 master clocks at 53.693175 MHz */
-#define NP_VERSION "xmen2-native-netplay-7"   /* 2: the digest without the picture's state (R12); 3: v1.0.1, the
+#define NP_VERSION "xmen2-native-netplay-8"   /* 2: the digest without the picture's state (R12); 3: v1.0.1, the
                                                  game with players 3-4 changed (enemies' targets, player 2's
                                                  pick, the camera with none in play); 4: v1.1.0, again (the
                                                  four-column select, the panels redrawn on a player 1-2's join);
@@ -70,7 +70,10 @@ void     main_np_write_rows(uint64_t upto);
                                                  with widescreen_gameplay (MagnetoBoss_StateWaitCamera),
                                                  and the start_stage option (sealed with the others);
                                                  7: the rollback library brought up to date (recomp-net 8021a9f:
-                                                 its episodes and repairs changed), the game unchanged */
+                                                 its episodes and repairs changed), the game unchanged;
+                                                 8: players 3-4 with the pause cheats, the pause's end, the
+                                                 camera with players 1-2 out, its look, Beast's throw, the
+                                                 Cyclops beam's reset and two camera starts (GitHub issue #9) */
 
 /* The input delay D is 5 ticks (83 ms), the rollback driver's own floor, and stays there: the
    scheduler's auto-delay (which would grow D with the link's latency, to 150 ms on the `mid`
@@ -445,6 +448,57 @@ static void wait_screen(double secs)
     host_wait_screen(lines, 6);
 }
 
+/* ---- a seat that leaves (2026-12-21) -------------------------------------------------------------
+   A RecompLauncher report's log (v1.7.0, Linux, the host): the guest's game went away, the host's held
+   its last frame, its window stopped answering, and ~9 s later it was aborted from outside. Nothing
+   ended the session: a played seat sent no BYE when it quit, and the loop never asked whether a peer was
+   still there. Now a played seat says BYE as it exits (np_bye), a peer's BYE or 15 s with nothing heard
+   from it ends the session with a message (check_peers: rollback can't go on without every seat's
+   inputs), and a played seat held over 2 s shows the waiting screen, which keeps the window answering
+   (Esc or closing it quits). XMEN2_NP_QUIT_TICK=N (testing): a played seat quits at live tick N. */
+#define NP_PEER_SILENCE_MS 15000   /* recomp-net's own floor for a running match */
+
+static void np_bye(void)
+{
+    if (s_session) (void)rnet_session_send_bye(s_session);
+}
+
+static void check_peers(bool harness, bool quiescing)
+{
+    static double last;
+    double t = now_us();
+    if (t - last < 250000) return;
+    last = t;
+    for (int i = 0; i < N.seats; i++) {
+        if (i == N.seat) continue;
+        bool bye = rnet_session_peer_gone(s_session, i) != 0;
+        if (bye && (harness || quiescing)) continue;   /* the harness's end drains, and its seats leave with BYE */
+        if (!bye && !rnet_session_peer_slot_disconnected(s_session, i, NP_PEER_SILENCE_MS)) continue;
+        char m[128];
+        if (bye) snprintf(m, sizeof m, "player %d left the game", i + 1);
+        else snprintf(m, sizeof m, "lost the connection to player %d (nothing heard for %d seconds)", i + 1,
+                      NP_PEER_SILENCE_MS / 1000);
+        fprintf(stderr, "[netplay] %s, at sim %u\n", m, (unsigned)rnet_rb_driver_sim_tick(s_drv));
+        fflush(stderr);
+        np_tell(m);
+        exit(bye ? 0 : 9);
+    }
+}
+
+/* a played seat held this long shows the waiting screen (and its window answers) until play goes on */
+static void held_screen(double held_us)
+{
+    static double shown;
+    double t = now_us();
+    if (t - shown < 50000) return;
+    shown = t;
+    char l1[48];
+    int s = (int)(held_us / 1e6);
+    snprintf(l1, sizeof l1, "WAITING FOR THE OTHER PLAYERS %d:%02d", s / 60, s % 60);
+    const char *lines[] = {l1, "", "ESC OR CLOSE THE WINDOW TO STOP"};
+    host_wait_screen(lines, 3);
+}
+
 static void seal_exchange(void)
 {
     bool sent = false;
@@ -645,6 +699,9 @@ void netplay_run(uint64_t frames)
     uint32_t d_waits = 0, d_replay0 = 0;
     double d_admit = 0, d_tick = 0;
     if (!frames) atexit(record_cut);   /* a played session ends at the window: --record-inputs keeps what is final */
+    if (!frames) atexit(np_bye);       /* ... and tells the others it left (check_peers on their side) */
+    const char *quit_tick = getenv("XMEN2_NP_QUIT_TICK");
+    const long quit_at = !frames && quit_tick && *quit_tick ? atol(quit_tick) : -1;
     for (;;) {
         ice_pump_signals();
         rnet_session_pump(s_session);
@@ -671,6 +728,11 @@ void netplay_run(uint64_t frames)
                     options_toggle_widescreen();
                 }
                 q = *e ? e + 1 : e;
+            }
+            if (quit_at >= 0 && (long)rnet_rb_driver_sim_tick(s_drv) >= quit_at) {
+                fprintf(stderr, "[netplay] quitting at tick %ld (XMEN2_NP_QUIT_TICK)\n", quit_at);
+                fflush(stderr);
+                exit(0);
             }
             machine_tick();
             rnet_rb_driver_finish_frame(s_drv);
@@ -699,7 +761,9 @@ void netplay_run(uint64_t frames)
             if (!held) held = a0;
             (void)rnet_session_wait_recv(s_session, 1);
             d_waits++;
+            if (!frames && now_us() - held > 2e6) held_screen(now_us() - held);
         }
+        check_peers(frames != 0, quiescing);
         if (!frames) continue;
         /* The end (the harness's sessions): the seat's rows through `frames` are final once it has run
            well past them on every seat's real inputs (each remote seat's input tip past them, no

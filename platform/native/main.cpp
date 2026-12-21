@@ -1230,6 +1230,7 @@ int main(int argc, char **argv)
         if (getenv("XMEN2_LAUNCHER_DRYRUN")) {   /* the test: the plan, not the game */
             std::string args;
             for (const std::string &a : lp.netplay) args += (args.empty() ? "\"" : ", \"") + a + "\"";
+            options_set_played();   /* the options as the played game will take them (full_rate_2p=auto: on) */
             printf("[launcher] plan {\"rom\": \"%s\", \"netplay\": [%s], \"options\": %s}\n", lp.rom.c_str(), args.c_str(),
                    options_effective_json().c_str());
             return 0;
@@ -1253,6 +1254,7 @@ int main(int argc, char **argv)
     }
     load_rom(rom, !s_benchmark);
     if (!s_benchmark) {   /* played: a window, the pads, the sound */
+        options_set_played();   /* full_rate_2p=auto: on (before the log's options line and netplay's seal) */
         if (!host_open("X-Men 2: Clone Wars")) return 3;
         s_interactive = 1;
     }

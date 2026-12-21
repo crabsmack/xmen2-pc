@@ -495,9 +495,10 @@ void players_sync_row(void)
         static const int pos_every = getenv("XMEN2_MP_POS") ? atoi(getenv("XMEN2_MP_POS")) : 0;
         if (pos_every && machine_frame_no() % pos_every == 0) {
             fprintf(stderr, "[pos] frame %llu cam %d,%d", (unsigned long long)machine_frame_no(), cam_x, cam_y);
-            for (int p = 1; p <= 4; p++)
-                fprintf(stderr, " p%d %d,%d h%d", p, (int)((int32_t)obj_be(p, 8, 4) >> 8), (int)((int32_t)obj_be(p, 12, 4) >> 8), alive(p));
-            fprintf(stderr, "\n");
+            for (int p = 1; p <= 4; p++)   /* h: alive; hp: the object's health (+$68) */
+                fprintf(stderr, " p%d %d,%d h%d hp%d", p, (int)((int32_t)obj_be(p, 8, 4) >> 8), (int)((int32_t)obj_be(p, 12, 4) >> 8),
+                        alive(p), (int)(int16_t)obj_be(p, 0x68, 2));
+            fprintf(stderr, " fc %u\n", (unsigned)ram_be(0xCC5E, 4));   /* g_FrameCounter: still while paused */
         }
         int ml = plat_ws_left(), mr = plat_ws_right();   /* the drawn window (R8: its sides differ at an edge) */
         uint64_t n = 0;

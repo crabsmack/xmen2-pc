@@ -41,7 +41,11 @@ struct OptDef {
 };
 
 static OptDef s_defs[] = {
-    { "full_rate_2p", { "0", "1", nullptr }, "two players at the full 60 Hz (R3)", "0" },
+    /* auto (the user, 2026-12-21, after GitHub issue #9's four-player slowdown: "have full rate 2 player
+       defaulting on"): on in a played run (a window), off with none, so every headless check still plays
+       the original's half rate; online, the host's resolved value is sealed */
+    { "full_rate_2p", { "auto", "0", "1", nullptr },
+      "two or more players at the full 60 Hz (R3), 0 = the original's half rate (30 Hz) whenever two are in; auto = on when played (off in headless runs)", "auto" },
     /* auto (the user, 2026-10-30: "let's use auto for refresh rate and aspect ratio"): the display's,
        read when the window opens (options_detect_display); no window or no answer: off */
     { "high_fps", { "auto", "0", "120", "144", "165", "240", nullptr },
@@ -101,6 +105,7 @@ static std::string s_ini_path, s_exe_dir;
 static int s_ini_found;
 static std::string s_ini_rom;   /* [rom] path: the ROM a run without one on the command line plays */
 static int s_auto_hz, s_auto_wide;   /* what auto means on this display (0 until a window has looked) */
+static int s_played;                 /* a played run (options_set_played): full_rate_2p=auto is on */
 
 static OptDef *find(const std::string &k)
 {
@@ -179,7 +184,8 @@ static void read_ini(void)
 
 static void apply(void)
 {
-    g_opt.full_rate_2p = find("full_rate_2p")->value == "1";
+    const std::string &fr = find("full_rate_2p")->value;
+    g_opt.full_rate_2p = fr == "1" || (fr == "auto" && s_played);
     const std::string &hf = find("high_fps")->value, &ws = find("widescreen")->value;
     g_opt.high_fps = hf == "auto" ? s_auto_hz : atoi(hf.c_str());
     g_opt.pacing = find("pacing")->value != "timer";
@@ -219,7 +225,16 @@ static std::string effective(const OptDef &d)
     if (d.value != "auto") return d.value;
     if (!strcmp(d.name, "high_fps")) return std::to_string(g_opt.high_fps);
     if (!strcmp(d.name, "widescreen")) return g_opt.widescreen ? "16:9" : "0";
+    if (!strcmp(d.name, "full_rate_2p")) return g_opt.full_rate_2p ? "1" : "0";
     return d.value;
+}
+
+/* A played run (main.cpp, once its window is open, before any online session seals the options):
+   full_rate_2p=auto is on */
+void options_set_played(void)
+{
+    s_played = 1;
+    if (find("full_rate_2p")->value == "auto") g_opt.full_rate_2p = 1;
 }
 
 /* {"opt": "v", ...}: the effective values (the trace's "options"), auto resolved */

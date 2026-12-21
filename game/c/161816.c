@@ -23,4 +23,8 @@ void Cam_DefaultUpdate(Camera *self)
 	if (f = c->apply)
 		f(c);
 	g_CamActive = IS_ALIVE(&g_Player1) || IS_ALIVE(&g_Player2) || g_BgLockToObj;
+#if defined(XMEN2_NATIVE)
+	if (g_opt.players > 2 && P34_AliveCount())	/* phase 7: as SpaceA1_CamUpdate; else the camera stops */
+		g_CamActive = 1;			/* with players 1-2 out and a player 3-4 still in */
+#endif
 }

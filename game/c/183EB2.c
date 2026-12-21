@@ -24,6 +24,20 @@ void Beast_StateUpAttack(register Beast *self)
 		self->timer = 0xFF;
 		return;
 	}
+#if defined(XMEN2_NATIVE)
+	if (g_opt.players > 2) {	/* phase 7: every other player in play standing on him, players 3-4 in their context */
+		XPlayer *others[3];
+		int n = P34_OthersAlive(self, others), i;
+
+		for (i = 0; i < n; i++) {
+			partner = others[i];
+			if (x >= partner->boxLeft && x <= partner->boxRight
+			    && y >= partner->boxTop && y <= partner->boxBottom)
+				P34_HIT(partner, (*partner->cls->method[8])(partner, self, 12, 0, x, y));
+		}
+		return;
+	}
+#endif
 	if (IS_ALIVE(partner) && x >= partner->boxLeft && x <= partner->boxRight
 	    && y >= partner->boxTop && y <= partner->boxBottom)
 		(*partner->cls->method[8])(partner, self, 12, 0, x, y);	/* TakeDamage */
