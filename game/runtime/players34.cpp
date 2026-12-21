@@ -494,6 +494,23 @@ extern "C" short P34_AliveCount(void)
 	return n;
 }
 
+/* SiberiaB1's opening with players 3-4 (SiberiaB1_FrameHook): player 2's join there restarts the
+   stage music and ends the opening, which is also the window to join in (Player2_StartLife,
+   P34_StartLife). With more players each join restarts the music, and the opening ends only once
+   everyone is in (else the first to join shut the others out: 2026-12-21, M4's boot run) */
+extern "C" int P34_IntroNewJoin(void)
+{
+	short n = (short)((IS_ALIVE(&g_Player2) ? 1 : 0) + P34_AliveCount());
+	int more = n > g_P34IntroJoined;
+	g_P34IntroJoined = n;
+	return more;
+}
+
+extern "C" int P34_IntroAllIn(void)
+{
+	return (IS_ALIVE(&g_Player2) ? 1 : 0) + P34_AliveCount() >= g_opt.players - 1;
+}
+
 /* the music (R9): player k's (3, 4) voice for the second sound machine's $B/$C (platform/native/
    sound2.cpp), and Music_SetPlayerParams's $A with them: the players in, at most 2 */
 extern "C" int P34_MusicVoice(int k)

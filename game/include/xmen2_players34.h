@@ -45,6 +45,8 @@ typedef struct PlayerX {
 #define g_P34HudPanels		XM_RG(u8, 0x02A4)	/* players 1-2 in play (bits 0, 1) when HUD_Redraw last drew their panels */
 #define g_P34GlobOwner		XM_RG(s16, 0x02A6)	/* the player 3-4 whose Magneto threw the magnetic globe (g_MagneticGlobObj,
 							   a static, not an object of the table: MagneticGlob_New), else 0 */
+#define g_P34IntroJoined	XM_RG(s16, 0x02A8)	/* players 2-4 in play when SiberiaB1's opening last restarted
+							   the stage music (SiberiaB1_FrameHook; 0 at SiberiaB1_PreLoad) */
 #define g_P34Slot		XM_RGA(BigSprite, 0x0300)	/* [0] player 3's select slot, [1] player 4's ($42 bytes each) */
 #define P34_SPR_TABLE(k)	(0x0400 + 0x300 * ((k) - 3))	/* player k's sprite table: 82 hardware sprites */
 #define P34_SPR_MAIN		0x1000	/* the main sprite table with three or more players: 162 (SPR_STOP) */
@@ -112,6 +114,8 @@ void P34_AfterCerebro(void);		/* the carried health back into the objects */
 char P34_AfterScene(char *withHealth);	/* health carried, a life spent or out of the game; 1: one is up */
 /* in a level */
 short P34_AliveCount(void);		/* players 3-4 present and alive */
+int  P34_IntroNewJoin(void);		/* SiberiaB1's opening: more of players 2-4 in than at its last call */
+int  P34_IntroAllIn(void);		/* SiberiaB1's opening: every player is in */
 int  P34_AnyHealth(void);		/* a player 3-4 has health */
 short P34_InPlay(void);			/* live players 1-4 */
 void P34_CheatHealth(short health);	/* Pause_HandleInput's health cheats: each player 3-4 with health */

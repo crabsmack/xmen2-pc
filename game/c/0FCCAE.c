@@ -38,8 +38,10 @@ void SiberiaB1_FrameHook(void)
 		if (g_Player1.x >> 8 > 0x360)
 			g_SiberiaIntro = 0;
 #if defined(XMEN2_NATIVE)
-		/* phase 7: a player 3-4 joining (P34_StartLife) restarts it for the players as player 2 does */
-		if (IS_ALIVE(&g_Player2) || (g_opt.players > 2 && P34_AliveCount())) {
+		/* phase 7: with players 3-4, each join (Player2_StartLife, P34_StartLife) restarts the
+		   stage music for the players in play, as player 2's does, and the opening (their join
+		   window) stays open until every player is in */
+		if (g_opt.players > 2 ? P34_IntroNewJoin() : IS_ALIVE(&g_Player2)) {
 #else
 		if (IS_ALIVE(&g_Player2)) {
 #endif
@@ -52,6 +54,9 @@ void SiberiaB1_FrameHook(void)
 			Snd_Stop(0x2F);
 			Music_SetPlayerParams();
 			Music_PlayStage(0x27);
+#if defined(XMEN2_NATIVE)
+			if (g_opt.players <= 2 || P34_IntroAllIn())
+#endif
 			g_SiberiaIntro = 0;
 		}
 	}

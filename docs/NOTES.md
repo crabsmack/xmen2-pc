@@ -2936,6 +2936,15 @@ more players; NP_VERSION 5 (d396db9) isn't released yet, so it isn't bumped agai
     1, 3, 4, then 2: `alive 5` at frame 425). Checked: boot.input `players=4`, the notes logged
     (XMEN2_KEYON_LOG): the opening's song $2F played to frame 1478 before, not at all after (stopped
     at player 3's join, as at player 2's); soundcheck `--only boot` 4 of 4 ok.
+    **That first fix shut the others out** (found by phase 7's M4 the same evening, never released):
+    the opening is also the join window (Player2_StartLife and P34_StartLife do nothing outside it),
+    and player 2's join ends it, so the first player 3-4 to join ended it for everyone: boot.input
+    `players=4` had players 2 and 4 never in play (in_play 3449, 0, 3055, 0). My check had read the
+    notes but not who was in play. Now, with players 3-4, each join restarts the stage music for the
+    players in play (P34_IntroNewJoin, g_P34IntroJoined, 0 at SiberiaB1_PreLoad), and the opening
+    ends only once every player is in (P34_IntroAllIn) or player 1 is past x $360, as before.
+    Checked: boot.input in_play `players=4` 3449, 3005, 3055, 3030 and `players=3` 3449, 3005, 3055
+    (as before the first fix); `players=2` rows equal; soundcheck `--only boot --players 4,3` 8 of 8.
 - **Left as they are** (the user's call or no effect):
   - The friendly-fire cheat (Player2_MakeHostile: player 2 moves to the enemy hit lists, palette
     line 3) needs a rule for four players (everyone against everyone doesn't fit the two-sided hit
@@ -2962,6 +2971,8 @@ more players; NP_VERSION 5 (d396db9) isn't released yet, so it isn't bumped agai
   1 / 2 in the low bits, other objects 3 unless flagged in front, 0), and players 3-4 run player 2's
   code, so their place is player 2's. The user, on Psylocke's psi flicker drawn behind the enemy it
   stunned: "Would it be a better result to do a different layering approach here across the board".
+  Not an option: the user, on seeing the before/after frames, "this should be the default since we're
+  just fixing an issue" (players 3-4 aren't in the original, so their old order was the port's).
 - **Now.** Each run of sprites a player 3-4 writes in its context (a batch, P34SprBatch) records the
   main table's g_SprIndex when it began (players34.cpp batch_open / batch_close, between
   P34_SprBeginFrame and P34_SprEndFrame; up to 128 a frame, a batch that only continues the last joins
