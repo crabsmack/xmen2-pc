@@ -202,11 +202,20 @@ static int table_entries(int k, int *out)
     return n;
 }
 
-/* one hardware sprite (8 bytes, big-endian, as the SAT holds it) on this output row, behind every
-   sprite already there; k: a player 3-4 whose own tiles stand for player 2's areas, else 0 (VRAM).
-   A player 3-4's HUD piece (its panel and strips) goes in front of them instead, as the HUD is in
-   front of every sprite of the main table (Level_FrameLoop writes it first). */
-static void draw_entry(const uint8_t *e, int k, const GVDP *v, const GVDPSpriteLayer *layer, uint32_t lo, uint32_t hi)
+/* The sprite order on a row (layer->order, where opaque): the main table's link positions (the VDP's
+   first 80, then this file's), ORD_P34 for a player 3-4's pixel. A sprite drawn "behind position
+   front" covers a pixel that is empty or was drawn by a main sprite after position front, as one
+   table would have had it; never a player 3-4's pixel (drawn before it, so in front). FRONT_NONE:
+   behind every sprite (what isn't in a batch). */
+enum { ORD_P34 = 0xFF, FRONT_NONE = 0x100 };
+
+/* one hardware sprite (8 bytes, big-endian, as the SAT holds it) on this output row, behind the
+   sprites already there that are at or before main position `front` (see above), with order `ord`;
+   k: a player 3-4 whose own tiles stand for player 2's areas, else 0 (VRAM). A player 3-4's HUD piece
+   (its panel and strips) goes in front of them instead, as the HUD is in front of every sprite of the
+   main table (Level_FrameLoop writes it first). */
+static void draw_entry(const uint8_t *e, int k, const GVDP *v, const GVDPSpriteLayer *layer, uint32_t lo, uint32_t hi,
+                       int front, uint8_t ord)
 {
     int y = (int)((e[0] << 8 | e[1]) & 0x1FF) - 128, size = e[2];
     uint16_t attr = (uint16_t)(e[4] << 8 | e[5]);
@@ -221,7 +230,11 @@ static void draw_entry(const uint8_t *e, int k, const GVDP *v, const GVDPSpriteL
     int pal = (attr >> 13) & 3, tile0 = attr & 0x7FF, pri = (attr & 0x8000) != 0;
     for (int col = 0; col < w * 8; col++) {
         int sx = layer->offset + x + col;
-        if (sx < 0 || sx >= layer->total || (layer->opaque[sx] && !hud)) continue;
+        if (sx < 0 || sx >= layer->total) continue;
+        if (layer->opaque[sx] && !hud) {
+            int o = layer->order[sx];
+            if (front == FRONT_NONE || o == ORD_P34 || o <= front) continue;
+        }
         int c = attr & 0x800 ? w * 8 - 1 - col : col;   /* H flip */
         uint32_t a = (uint32_t)(tile0 + (c >> 3) * h + (row >> 3)) * 32u + (uint32_t)(row & 7) * 4u + (uint32_t)(c & 7) / 2u;
         a &= 0xFFFFu;
@@ -234,6 +247,7 @@ static void draw_entry(const uint8_t *e, int k, const GVDP *v, const GVDPSpriteL
         layer->index[sx] = (uint8_t)(pal * 16 + nib);
         layer->opaque[sx] = 1;
         layer->high[sx] = (uint8_t)pri;
+        layer->order[sx] = ord;
     }
 }
 
@@ -249,26 +263,56 @@ bool players_p34_tables_shown(void)
 
 /* With three or more players the main sprite table is in the region with 160 slots (SPR_STOP): the
    hardware shows the first 80 (VRAM's attribute table, its chain ended there: players_frame_setup),
-   this the rest, then players 3-4's own tables, each behind what is already drawn */
+   this the rest, behind them. Then players 3-4's own tables, batch by batch in the order they were
+   written (xmen2_players34.h P34SprBatch), each between the main table's sprites written before it and
+   those written after, as the game's draw order puts them (a player 3-4 runs player 2's code: in front
+   of the enemies that player 2 is in front of). Before 2026-12-21 they were all behind every main
+   sprite: behind the enemies, their shots and players 1-2 (the user: "a different layering approach
+   ... across the board"). Slots in no batch (more than P34_SPR_BATCHES) stay behind everything. */
 #define MAIN_TABLE 0x1000u
+#define BATCH_N 0x1602u      /* g_P34SprBatchN */
+#define BATCHES 0x1604u      /* g_P34SprBatch[], 4 bytes each: k, mainAfter, from, to */
 static void host_sprites(void *user, const GVDP *v, const GVDPSpriteLayer *layer)
 {
     (void)user;
     uint32_t lo = chr_lo(), hi = chr_hi();
+    int mpos[256];
+    for (int &p : mpos) p = -1;
     int idx = 0;
     for (int n = 0; n < 160 && g_opt.players > 2; n++) {   /* the main table past the hardware's 80 */
         const uint8_t *e = rgp(MAIN_TABLE + 8u * (uint32_t)idx);
-        if (idx >= 80) draw_entry(e, 0, v, layer, lo, hi);
+        mpos[idx] = n;
+        if (idx >= 80) draw_entry(e, 0, v, layer, lo, hi, FRONT_NONE, (uint8_t)n);
         int link = e[3];
         if (!link || link >= 160) break;
         idx = link;
     }
-    bool shown = players_p34_tables_shown();
-    int ents[80];
-    for (int k = 3; k <= g_opt.players && k <= 4 && shown; k++) {
-        int n = table_entries(k, ents);
-        for (int i = 0; i < n; i++) draw_entry(rgp(table_off(k) + 8u * (uint32_t)ents[i]), k, v, layer, lo, hi);
+    if (!players_p34_tables_shown()) return;
+    int ents[2][80], cnt[2] = { 0, 0 }, ppos[2][256];
+    bool done[2][80] = {};
+    for (int k = 3; k <= g_opt.players && k <= 4; k++) {
+        for (int &p : ppos[k - 3]) p = -1;
+        cnt[k - 3] = table_entries(k, ents[k - 3]);
+        for (int i = 0; i < cnt[k - 3]; i++) ppos[k - 3][ents[k - 3][i]] = i;
     }
+    int nb = (int16_t)reg_be(BATCH_N, 2);
+    if (nb < 0 || nb > 128) nb = 0;
+    for (int b = 0; b < nb; b++) {
+        const uint8_t *r = rgp(BATCHES + 4u * (uint32_t)b);
+        int k = r[0];
+        if (k < 3 || k > 4 || k > g_opt.players) continue;
+        int front = mpos[r[1]] >= 0 ? mpos[r[1]] : -1;   /* mainAfter SPR_START: before every main sprite */
+        int pf = ppos[k - 3][r[2]], pt = ppos[k - 3][r[3]];   /* from SPR_START: -1, before the first */
+        for (int i = pf + 1; i <= pt; i++) {
+            if (done[k - 3][i]) continue;
+            done[k - 3][i] = true;
+            draw_entry(rgp(table_off(k) + 8u * (uint32_t)ents[k - 3][i]), k, v, layer, lo, hi, front, ORD_P34);
+        }
+    }
+    for (int k = 3; k <= g_opt.players && k <= 4; k++)
+        for (int i = 0; i < cnt[k - 3]; i++)
+            if (!done[k - 3][i])
+                draw_entry(rgp(table_off(k) + 8u * (uint32_t)ents[k - 3][i]), k, v, layer, lo, hi, FRONT_NONE, ORD_P34);
 }
 
 /* Before a frame is rendered (machine.cpp): VRAM's attribute table, which the game's DMA filled with

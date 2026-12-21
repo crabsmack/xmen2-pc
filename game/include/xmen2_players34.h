@@ -48,6 +48,18 @@ typedef struct PlayerX {
 #define g_P34Slot		XM_RGA(BigSprite, 0x0300)	/* [0] player 3's select slot, [1] player 4's ($42 bytes each) */
 #define P34_SPR_TABLE(k)	(0x0400 + 0x300 * ((k) - 3))	/* player k's sprite table: 82 hardware sprites */
 #define P34_SPR_MAIN		0x1000	/* the main sprite table with three or more players: 162 (SPR_STOP) */
+/* Where players 3-4's sprites go among the main table's: each run of sprites a player 3-4 writes in its
+   context (a batch: its table's slots after `from` up to `to`, along the links) was written after the
+   main table's slot `mainAfter` (its g_SprIndex then; SPR_START: none yet), so it is drawn in front of
+   the main table's later slots and behind its earlier ones, as one table would have had it (the
+   renderer: players.cpp host_sprites). Recorded between P34_SprBeginFrame and P34_SprEndFrame. */
+typedef struct P34SprBatch {
+	u8 k, mainAfter, from, to;
+} P34SprBatch;
+#define P34_SPR_BATCHES		128
+#define g_P34SprRec		XM_RG(s16, 0x1600)	/* 1 while the frame's batches are recorded */
+#define g_P34SprBatchN		XM_RG(s16, 0x1602)	/* batches this frame (at most P34_SPR_BATCHES) */
+#define g_P34SprBatch		XM_RGA(P34SprBatch, 0x1604)
 #define g_P34Owner		XM_RGA(u8, 0x0A00)	/* by g_ObjTable slot: the player 3-4 that made the object, else 0 */
 
 #define PLAYER34(k)		((k) == 3 ? &g_Player3 : &g_Player4)

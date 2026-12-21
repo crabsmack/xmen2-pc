@@ -2953,6 +2953,30 @@ more players; NP_VERSION 5 (d396db9) isn't released yet, so it isn't bumped agai
   logs `"full_rate_2p": "1"`, `full_rate_2p=0` gives 0, a headless run 0; launcher_check's play case
   plans 1 and writes nothing to xmen2.ini (only changed options are). NP_VERSION 8.
 
+### Players 3-4 in the game's draw order (2026-12-21)
+
+- **Before.** Players 3-4's sprites (them, their shots, their effects) are written into tables of their
+  own (their tiles are player 2's by number: P34_Enter), and the renderer drew those tables after
+  everything else, behind every sprite of the main table: behind the enemies, the enemies' shots and
+  players 1-2. The original puts a player in front of the ordinary enemies (DrawList_Add's key: players
+  1 / 2 in the low bits, other objects 3 unless flagged in front, 0), and players 3-4 run player 2's
+  code, so their place is player 2's. The user, on Psylocke's psi flicker drawn behind the enemy it
+  stunned: "Would it be a better result to do a different layering approach here across the board".
+- **Now.** Each run of sprites a player 3-4 writes in its context (a batch, P34SprBatch) records the
+  main table's g_SprIndex when it began (players34.cpp batch_open / batch_close, between
+  P34_SprBeginFrame and P34_SprEndFrame; up to 128 a frame, a batch that only continues the last joins
+  it). The VDP model says which sprite drew each pixel (the engine's GVDPSpriteLayer.order, its link
+  position), and players.cpp host_sprites draws each batch in front of the main sprites written after
+  its start and behind those written before, never over an earlier batch: the order one table would
+  have had. The batches are in the region (in snapshots and the digest), and present.cpp's frames in
+  between copy them with the tables (P34_TABLES_HI). Players 3-4's HUD panels stay in front of all.
+- **Checked.** gate.py native (pccheck 3164/3164, MPW 3047/3047, the TAS's 6000 sync points, verify 0
+  mismatches); CloneA1 (scene 38), the build before against this one: `players=2` all 1,200 frames
+  equal; `players=3` 526 of 1,200 differ, `players=4` 1,096 of 1,200: players 3-4 now in front of the
+  enemies they overlap and of their hits on them (Psylocke's kick and psi flicker in front of the
+  stunned BIOSENTINEL), behind player 1 as in the original's order; a 4-seat hub session (scene 38,
+  lossy link) ended with equal digests. The engine's vdp_host_sprite_test checks the positions.
+
 ### A seat that leaves (a RecompLauncher report's log, 2026-12-21)
 
 - **The log** (report of 2026-12-05, v1.7.0, Linux, the host of a two-player LAN-code session, 27

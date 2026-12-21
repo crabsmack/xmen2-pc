@@ -67,6 +67,36 @@ static void swap_in(PlayerX *x)
 	swap_mem(g_SprLast, x->sprLast);
 }
 
+/* A batch of player k's sprites (xmen2_players34.h P34SprBatch): opened as its context comes in from
+   the main one (the main table's g_SprIndex and k's own are both at hand then), kept when the context
+   leaves having written any; one that only continues the last (same player, nothing of the main
+   table's between) joins it */
+static int s_batch_main, s_batch_from;
+static void batch_open(int k)
+{
+	s_batch_main = g_SprIndex;
+	s_batch_from = g_PX[k - 3].sprIndex;
+}
+
+static void batch_close(int k)
+{
+	int to = g_PX[k - 3].sprIndex;
+	if (!g_P34SprRec || to == s_batch_from) return;
+	int n = g_P34SprBatchN;
+	P34SprBatch *last = n ? &g_P34SprBatch[n - 1] : 0;
+	if (last && last->k == k && last->mainAfter == (u8)s_batch_main && last->to == (u8)s_batch_from) {
+		last->to = (u8)to;
+		return;
+	}
+	if (n >= P34_SPR_BATCHES) return;	/* the rest are drawn behind everything (the renderer) */
+	P34SprBatch *b = &g_P34SprBatch[n];
+	b->k = (u8)k;
+	b->mainAfter = (u8)s_batch_main;
+	b->from = (u8)s_batch_from;
+	b->to = (u8)to;
+	g_P34SprBatchN = (s16)(n + 1);
+}
+
 /* Nested Enters of the same player (a hit while its timer runs) only count; another player's is a
    bug. Player k's VRAM area has player 2's tile numbers (the platform shows its sprites from its own
    tiles: plat_p34_enter), so its vramTile is player 2's whenever it enters. */
@@ -75,6 +105,7 @@ extern "C" void P34_Enter(int k)
 	if (g_P34Active == k) { g_P34Depth = g_P34Depth + 1; return; }
 	if (g_P34Active) xm::fatal("P34_Enter(%d) inside player %d's", k, (int)g_P34Active);
 	g_PX[k - 3].vramTile = g_P2VramTile;
+	batch_open(k);
 	swap_in(&g_PX[k - 3]);
 	g_P34Active = (short)k;
 	g_P34Depth = 1;
@@ -89,6 +120,7 @@ extern "C" void P34_Leave(int k)
 	plat_p34_enter(0);
 	g_P34Active = 0;
 	swap_in(&g_PX[k - 3]);
+	batch_close(k);
 }
 
 /* An object's code run by another's: a rider's Update by its carrier (Actor_Update, ToxicCan_Update),
@@ -104,6 +136,7 @@ extern "C" int P34_Switch(int k)
 		plat_p34_enter(0);
 		g_P34Active = 0;
 		swap_in(&g_PX[was - 3]);
+		batch_close(was);
 	}
 	if (k) P34_Enter(k);
 	return 0x10000 | depth << 4 | was;
@@ -690,10 +723,13 @@ extern "C" void P34_SprBeginFrame(void)
 		Spr_BeginFrame();
 		P34_Leave(k);
 	}
+	g_P34SprBatchN = 0;	/* this frame's batches from here (their order among the main table's) */
+	g_P34SprRec = 1;
 }
 
 extern "C" void P34_SprEndFrame(void)
 {
+	g_P34SprRec = 0;
 	for (int k = 3; k <= 2 + P34_COUNT; k++) {
 		P34_Enter(k);
 		Spr_EndFrame();

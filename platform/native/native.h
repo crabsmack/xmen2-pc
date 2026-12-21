@@ -118,7 +118,7 @@ void        players_frame_setup_copy(struct GVDP *v);   /* the same on a copy of
 void        players_render_tables(const uint8_t *tables);   /* this thread draws the region's sprite tables from this
                                                                copy of [P34_TABLES_LO, P34_TABLES_HI) (null: the region) */
 #define P34_TABLES_LO 0x0400u   /* players 3-4's tables, then the main table's 160 slots (present.cpp rg_off) */
-#define P34_TABLES_HI 0x1500u
+#define P34_TABLES_HI 0x1804u   /* ... and the batches that place them among it (g_P34SprBatch) */
 /* sound2.cpp (phase 7 R9: the second sound machine, players 3-4's music parts; music_voices' two) */
 void        snd2_digest_fields(std::vector<uint8_t> *out);
 std::string snd2_counters_json(void);
