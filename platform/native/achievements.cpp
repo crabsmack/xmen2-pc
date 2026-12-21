@@ -21,6 +21,20 @@
  * pass), after the frame's logic, as an emulator does after each frame it runs. Requests go out on
  * threads of their own (http.cpp); their answers are handed to rc_client on the game's thread here.
  *
+ * Online, a frame shown can be a guess: a tick runs on a predicted pad for a seat whose input hasn't
+ * come, and a rollback runs it again when the real one differs. So online the conditions read only
+ * what every seat has confirmed (2026-12-21). Each frame's RAM image is kept under the tick it ran in,
+ * on every run of it (live or replayed: netplay.cpp calls achievements_net_tick before each); a later
+ * run of a tick replaces what was kept from that tick on; once the session confirms a tick (the
+ * rollback driver's confirmed watermark: every seat's digest agreed through it), its frames go through
+ * rc_client in order, from the kept images, and are dropped. rc_client itself is never rolled back.
+ * What the session never confirms (past its last confirmed tick at exit) is never read. Offline
+ * nothing of this runs. Tests (XMEN2_RA_FAKE only): XMEN2_RA_NET_LIVE=1, the old rule (each frame as
+ * it is shown, guesses included: the control); XMEN2_RA_NET_PLANT=1, the pads each frame's tick ran
+ * with readable at RetroAchievements' $10000 (cartridge RAM, which the cartridge doesn't have), 2 bytes
+ * a seat, big-endian: a condition only a mispredicted pad can make true. XMEN2_RA_NET_HASH_UPTO=F: the
+ * summary's hash covers the frames read up to runner frame F (so two seats can be compared).
+ *
  * Signing in: the launcher's Achievements tab, with the password once; xmen2.ini's [achievements]
  * keeps the name and the token RetroAchievements gives back (never the password).
  *
@@ -45,6 +59,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <mutex>
@@ -83,6 +98,9 @@ uint64_t s_frame;
 
 uint8_t s_ram[0x10000];
 bool s_ram_valid;
+const uint8_t *s_ext;          /* online: a confirmed frame's kept RAM image the reads come from (nullptr: this frame's) */
+const uint8_t *s_plant_rows;   /* XMEN2_RA_NET_PLANT: the pads region at $10000 (nullptr: not readable) */
+constexpr uint32_t kPlantAddr = 0x10000u, kPlantSize = 8;
 
 /* the notices on screen: a played run's, or a headless run's drawn into its capture (XMEN2_CAPTURE_NOTICES=1,
    host_sdl.cpp host_notice_into: footage of a real unlock against the test server) */
@@ -122,16 +140,21 @@ std::string ini_path_comment(void)
 
 uint32_t RC_CCONV read_memory(uint32_t address, uint8_t *buffer, uint32_t n, rc_client_t *)
 {
-    if (!s_ram_valid) {
+    if (!s_ext && !s_ram_valid) {
         xm_export_ram(s_ram);
         s_ram_valid = true;
     }
+    const uint8_t *ram = s_ext ? s_ext : s_ram;
     c_reads++;
     uint32_t i = 0;
     for (; i < n; i++) {
         uint32_t a = address + i;
+        if (s_plant_rows && a >= kPlantAddr && a - kPlantAddr < kPlantSize) {   /* the online test's plant only */
+            buffer[i] = s_plant_rows[a - kPlantAddr];
+            continue;
+        }
         if (a >= 0x10000u) break;   /* cartridge RAM: none */
-        buffer[i] = s_ram[a ^ 1u];
+        buffer[i] = ram[a ^ 1u];
     }
     return i;
 }
@@ -471,6 +494,113 @@ void at_exit(void)
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
 }
 
+/* ---- online: the conditions on confirmed ticks only ----------------------------------------------- */
+/* Each frame a tick runs is kept under that tick (its RAM image as the conditions read it, and the pads
+   it ran with for the test's plant); a later run of the tick (a rollback's replay) replaces everything
+   kept from it on; a tick the session confirms has its frames read in order and dropped. */
+constexpr uint32_t kNone = 0xFFFFFFFFu;
+constexpr size_t kMaxHeld = 512;   /* frames kept (64 KB each: 32 MB at most); a session this far behind its
+                                      confirmations drops its oldest, counted */
+struct NetFrame {
+    uint64_t frame = 0;
+    std::vector<uint8_t> ram;
+    uint8_t rows[kPlantSize] = {};
+};
+struct NetTick {
+    uint32_t tick = 0;
+    std::vector<NetFrame> fr;
+};
+struct {
+    bool on, live, plant;
+    uint32_t cur = kNone;    /* the tick being run */
+    uint32_t next = 0;       /* the first tick not yet read (every tick before it was confirmed) */
+    uint8_t rows[kPlantSize];   /* the pads of the tick being run */
+    uint64_t frames, ticks, replaced, rerun, dropped, before, held, peak, hashed;
+    uint64_t last_frame, hash_upto = ~0ull;
+    uint32_t last_tick = kNone;
+    uint64_t hash = 0xcbf29ce484222325ull;
+} gn;
+std::deque<NetTick> s_net;                  /* the ticks not yet read, in order */
+std::vector<std::vector<uint8_t>> s_spare;  /* images to reuse */
+
+void fnv(const void *p, size_t n)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    for (size_t i = 0; i < n; i++) gn.hash = (gn.hash ^ b[i]) * 0x100000001b3ull;
+}
+
+void recycle(NetTick &t)
+{
+    for (NetFrame &f : t.fr) {
+        gn.held--;
+        if (s_spare.size() < 64) s_spare.push_back(std::move(f.ram));
+    }
+    t.fr.clear();
+}
+
+/* this frame's RAM (and pads) kept under the tick being run */
+void keep(uint64_t frame)
+{
+    pump();
+    if (!rc_client_is_game_loaded(s_client)) rc_client_idle(s_client);
+    if (gn.cur < gn.next) {   /* a tick already read, run again (a replay reaching back past the watermark) */
+        gn.rerun++;
+        return;
+    }
+    if (s_net.empty() || s_net.back().tick != gn.cur) s_net.push_back(NetTick{ gn.cur, {} });
+    NetFrame f;
+    f.frame = frame;
+    if (!s_spare.empty()) {
+        f.ram = std::move(s_spare.back());
+        s_spare.pop_back();
+    }
+    f.ram.resize(0x10000);
+    xm_export_ram(f.ram.data());
+    memcpy(f.rows, gn.rows, sizeof f.rows);
+    s_net.back().fr.push_back(std::move(f));
+    if (++gn.held > gn.peak) gn.peak = gn.held;
+    while (gn.held > kMaxHeld && !s_net.empty()) {   /* never read: counted */
+        NetTick &t = s_net.front();
+        if (t.fr.empty()) {
+            s_net.pop_front();
+            continue;
+        }
+        t.fr.erase(t.fr.begin());
+        gn.held--;
+        gn.dropped++;
+    }
+}
+
+/* one confirmed frame through rc_client, from its kept image, as a shown frame is offline */
+void read_confirmed(uint32_t tick, NetFrame &f)
+{
+    if (f.frame <= gn.hash_upto) {   /* the confirmed timeline as kept: equal on every seat */
+        fnv(&tick, sizeof tick);
+        fnv(&f.frame, sizeof f.frame);
+        fnv(f.ram.data(), f.ram.size());
+        if (gn.plant) fnv(f.rows, sizeof f.rows);
+        gn.hashed++;
+    }
+    gn.last_frame = f.frame;
+    gn.last_tick = tick;
+    if (!rc_client_is_game_loaded(s_client)) return;   /* kept before the set loaded: nothing to test yet */
+    s_frame = f.frame;
+    s_ext = f.ram.data();
+    if (gn.plant) s_plant_rows = f.rows;
+    rc_client_do_frame(s_client);
+    s_ext = nullptr;
+    if (gn.plant) s_plant_rows = gn.rows;
+    c_frames++;
+    gn.frames++;
+}
+
+uint64_t net_unconfirmed(void)
+{
+    uint64_t n = 0;
+    for (const NetTick &t : s_net) n += t.fr.size();
+    return n;
+}
+
 }  // namespace
 
 /* ---- the game's side ---------------------------------------------------------------------------- */
@@ -540,6 +670,14 @@ bool achievements_on(void) { return s_client != nullptr; }
 void achievements_frame(uint64_t frame)
 {
     if (!s_client) return;
+    if (gn.on && !gn.live) {
+        if (gn.cur != kNone) {   /* online: kept, read once its tick is confirmed */
+            keep(frame);
+            return;
+        }
+        gn.before++;   /* a frame before the session's first tick (every seat alike): as offline */
+    }
+    if (gn.on && gn.live) gn.frames++;   /* the control: as it is shown, a guess or not */
     s_frame = frame;
     s_ram_valid = false;   /* this frame's RAM, exported at the first read */
     pump();
@@ -548,6 +686,76 @@ void achievements_frame(uint64_t frame)
         c_frames++;
     } else
         rc_client_idle(s_client);
+}
+
+void achievements_net_begin(void)
+{
+    if (!s_client) return;
+    gn.on = true;
+    gn.live = s_fake && getenv("XMEN2_RA_NET_LIVE") && strcmp(getenv("XMEN2_RA_NET_LIVE"), "0");
+    gn.plant = s_fake && getenv("XMEN2_RA_NET_PLANT") && strcmp(getenv("XMEN2_RA_NET_PLANT"), "0");
+    if (const char *u = getenv("XMEN2_RA_NET_HASH_UPTO"); u && *u) gn.hash_upto = strtoull(u, nullptr, 10);
+    if (gn.plant) s_plant_rows = gn.rows;
+    fprintf(stderr, "[achievements] online: %s%s\n",
+            gn.live ? "LIVE (the control): each frame read as it is shown, a guess or not"
+                    : "the conditions on confirmed ticks only (each frame kept as it runs, read once its tick is confirmed)",
+            gn.plant ? "; the pads plant at $10000" : "");
+}
+
+void achievements_replay_frame(uint64_t frame)
+{
+    if (!s_client || !gn.on || gn.live || gn.cur == kNone) return;
+    keep(frame);
+}
+
+void achievements_net_tick(uint32_t tick, const uint16_t rows[4])
+{
+    if (!gn.on) return;
+    gn.cur = tick;
+    for (int s = 0; s < 4; s++) {
+        gn.rows[2 * s] = (uint8_t)(rows[s] >> 8);
+        gn.rows[2 * s + 1] = (uint8_t)rows[s];
+    }
+    if (gn.live) return;
+    /* this run of `tick` replaces everything kept from it on (the state from here is being made again) */
+    const uint32_t from = std::max(tick, gn.next);
+    while (!s_net.empty() && s_net.back().tick >= from) {
+        gn.replaced += s_net.back().fr.size();
+        recycle(s_net.back());
+        s_net.pop_back();
+    }
+}
+
+void achievements_net_confirmed(uint32_t through)
+{
+    /* never past the tick this seat ran last: a tick not run here yet has nothing kept, and marking it read
+       would skip its frames when it runs (before the first tick the driver's watermark reads 0, "tick 0":
+       taken, it skipped tick 0's frame) */
+    if (!gn.on || gn.live || gn.cur == kNone) return;
+    if (through > gn.cur + 1) through = gn.cur + 1;
+    if (through <= gn.next) return;
+    while (!s_net.empty() && s_net.front().tick < through) {
+        NetTick &t = s_net.front();
+        for (NetFrame &f : t.fr) read_confirmed(t.tick, f);
+        gn.ticks++;
+        recycle(t);
+        s_net.pop_front();
+    }
+    gn.next = through;
+}
+
+void achievements_net_end(void)
+{
+    if (!gn.on) return;
+    fprintf(stderr,
+            "[achievements] online: %s, %llu frames read from %llu confirmed ticks (the last tick %lld, frame %llu), %llu "
+            "replaced by a later run, %llu runs of a tick already read, %llu never confirmed, %llu dropped, peak %llu kept, "
+            "%llu before the first tick, hash %016llx over %llu frames\n",
+            gn.live ? "live" : "confirmed", (unsigned long long)gn.frames, (unsigned long long)gn.ticks,
+            gn.last_tick == kNone ? -1LL : (long long)gn.last_tick, (unsigned long long)gn.last_frame,
+            (unsigned long long)gn.replaced, (unsigned long long)gn.rerun, (unsigned long long)net_unconfirmed(),
+            (unsigned long long)gn.dropped, (unsigned long long)gn.peak, (unsigned long long)gn.before,
+            (unsigned long long)gn.hash, (unsigned long long)gn.hashed);
 }
 
 void achievements_progress(std::vector<uint8_t> &out)
@@ -571,14 +779,23 @@ void achievements_restore(const std::vector<uint8_t> &in)
 
 std::string achievements_counters_json(void)
 {
-    char b[512];
+    char b[1024], o[512] = "";
+    if (gn.on)   /* online only: offline's line is as it was */
+        snprintf(o, sizeof o,
+                 ", \"online\": {\"rule\": \"%s\", \"frames\": %llu, \"ticks\": %llu, \"last_frame\": %llu, \"replaced\": %llu, "
+                 "\"rerun\": %llu, \"unconfirmed\": %llu, \"dropped\": %llu, \"peak\": %llu, \"hash\": \"%016llx\", "
+                 "\"hashed\": %llu}",
+                 gn.live ? "live" : "confirmed", (unsigned long long)gn.frames, (unsigned long long)gn.ticks,
+                 (unsigned long long)gn.last_frame, (unsigned long long)gn.replaced, (unsigned long long)gn.rerun,
+                 (unsigned long long)net_unconfirmed(), (unsigned long long)gn.dropped, (unsigned long long)gn.peak,
+                 (unsigned long long)gn.hash, (unsigned long long)gn.hashed);
     snprintf(b, sizeof b,
              "{\"stage\": \"%s\", \"hardcore\": %d, \"frames\": %llu, \"reads\": %llu, \"requests\": %llu, \"failed\": %llu, "
-             "\"unlocks\": %llu, \"badges\": {\"fetched\": %d, \"cached\": %d, \"failed\": %d, \"shown\": %d}}",
+             "\"unlocks\": %llu, \"badges\": {\"fetched\": %d, \"cached\": %d, \"failed\": %d, \"shown\": %d}%s}",
              s_stage, s_client ? rc_client_get_hardcore_enabled(s_client) : 0, (unsigned long long)c_frames,
              (unsigned long long)c_reads, (unsigned long long)c_requests, (unsigned long long)c_failed,
              (unsigned long long)c_unlocks, c_badges_fetched.load(), c_badges_cached.load(), c_badges_failed.load(),
-             c_badges_shown);
+             c_badges_shown, o);
     return b;
 }
 

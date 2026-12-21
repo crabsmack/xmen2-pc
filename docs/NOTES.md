@@ -3549,8 +3549,8 @@ login, nothing matched; the User-Agent named as close to the repository as possi
   for unlocks still being sent.
 - **Quick saves and rewind** carry the conditions' progress (rc_client's serialized progress): with
   each slot, and with each rewind frame as runs of its XOR with the next (rewind.cpp `encode_blob`),
-  so a load or a rewind step puts the hit counts back with the state. Online, rollback replays aren't
-  evaluated (they're quiet), so only shown frames count, as RetroArch's netplay does.
+  so a load or a rewind step puts the hit counts back with the state. Online: only confirmed ticks
+  (2026-12-21, below); before that, every frame shown, which let a guessed frame unlock.
 - **On screen**: host_sdl.cpp `host_notice`, up to three lines at the bottom of the picture (the hotkey
   messages stay at the top), queued, drawn at present time like the hotkey messages (never in the
   game's frame, screenshots or hashes). Progress indicators use the hotkey line.
@@ -3590,6 +3590,35 @@ login, nothing matched; the User-Agent named as close to the repository as possi
   the capture draws them in, timed in frames (host_notice_into). achievecheck covers both: the warning
   entry in the test set (logged, not unlocked, counted or awarded) with 8005 on the same condition as
   its control, and a magenta test badge counted in the captured notice with a control serving none.
+- **Online: the conditions read only confirmed ticks (2026-12-21).** The old rule, "every frame shown,
+  never a rollback's replay", read live frames, and under rollback a live frame can run on a guessed pad
+  for a seat whose input hasn't come: a condition true only on a wrong guess could unlock, and a rollback
+  never took it back (seen in another rollback port of the same kind). Now each frame's RAM image (64 KB,
+  `xm_export_ram`) is kept under the tick it ran in, on every run of that tick: netplay.cpp calls
+  `achievements_net_tick` before each live and replayed run, and plat_frame_end hands a replayed frame to
+  `achievements_replay_frame`. A later run of a tick drops everything kept from that tick on. When the
+  rollback driver's confirmed watermark (`rnet_rb_driver_confirmed_through`: every seat's digest agreed
+  through that tick) passes a tick, its frames go through rc_client in order from the kept images, then
+  are dropped; at exit, what was confirmed by then, never the ticks past it. rc_client is never rolled
+  back, and offline nothing of this runs: the offline unlock frames are as before. One trap, found by the
+  check: before a seat's first tick the watermark reads 0, which looks like "tick 0 confirmed". Taking
+  that marked tick 0 as read, and its frame was skipped when it ran. Nothing is confirmed now until the
+  seat has run a tick, and never past the tick it ran last. Up to 512 frames are kept (a 60 ms link
+  kept 23 at most). The counters' `achievements.online` and an `[achievements] online:` line at exit:
+  frames read, replaced, never confirmed, dropped, and a hash over the frames read. Test switches (test
+  server only): `XMEN2_RA_NET_LIVE=1` (the old rule), `XMEN2_RA_NET_PLANT=1` (the pads each frame's tick
+  ran with, readable at RetroAchievements' $10000, 2 bytes a seat) and `XMEN2_RA_NET_HASH_UPTO=F`.
+  **Checked** (achievecheck, now 27 checks, ~2 min; its two sessions run alongside the headless runs): two
+  lan seats, 4,560 frames over a 60 ms +/-10 ms, 2 % loss link, with the driver forcing a wrong guess every
+  25 rows (`XMEN2_RB_FORCE_MISPREDICT=25`; it flips B, C and Start). The plant, 8101/8102, is "this seat's
+  pad has B, C and Start all held": the TAS never holds all three, so only a forced guess makes it true.
+  Under the rule: 204 and 289 rollbacks, 191 and 201 forced guesses, 356 and 684 kept frames replaced by
+  a later run, 0 dropped. The plant never unlocked, 8001/8002 unlocked at 4,529 and 8004 at 4,533 on both
+  seats (the offline frames), both seats read the same 4,560 confirmed frames (equal hash), and the
+  digests were equal. The control (the old rule, the same session) unlocked the plant at frame 26 on both
+  seats, and one seat's 8004 at 4,531, not 4,533: the old rule's hit count is off too. The first run
+  of the check failed on the tick-0 trap above (4,559 of 4,560 frames read). A plain two-seat lan session
+  (the same link, not signed in) ended with equal digests.
 
 ## The Linux package's glibc floor (2026-12-07)
 

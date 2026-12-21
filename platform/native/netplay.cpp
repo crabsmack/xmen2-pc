@@ -30,6 +30,7 @@
 #include <thread>
 #include <vector>
 
+#include "achievements.h"
 #include "host_sdl.h"
 #include "native.h"
 #include "state.h"
@@ -341,7 +342,8 @@ static void h_publish(void *ctx, uint32_t tick, const RNetRbFrame *rows, int slo
 
 static int h_run_tick(void *ctx, uint32_t tick)
 {
-    (void)ctx; (void)tick;
+    (void)ctx;
+    achievements_net_tick(tick, s_rows);   /* a replayed run of the tick: what the conditions kept from it on goes */
     double t0 = now_us();
     machine_tick();
     double us = now_us() - t0;
@@ -463,6 +465,14 @@ static void wait_screen(double secs)
 static void np_bye(void)
 {
     if (s_session) (void)rnet_session_send_bye(s_session);
+}
+
+/* at exit: what the session confirmed by then goes to the conditions (and its unlocks are sent:
+   achievements.cpp's own exit hook, registered earlier, runs after this one); never the ticks past it */
+static void np_ach_end(void)
+{
+    if (s_drv) achievements_net_confirmed(rnet_rb_driver_confirmed_through(s_drv) + 1);
+    achievements_net_end();
 }
 
 static void check_peers(bool harness, bool quiescing)
@@ -676,6 +686,8 @@ void netplay_run(uint64_t frames)
     host.request_return_to_lobby = h_return_to_lobby;
     host.now_ms = h_now_ms;
     if (!rnet_rb_driver_start(s_drv, &cfg, &host)) np_fail("the rollback driver didn't start");
+    achievements_net_begin();   /* signed in: the conditions on confirmed ticks only (achievements.cpp) */
+    atexit(np_ach_end);
 
     /* Pacing: live frames on the NTSC clock, as a played window presents them (a played seat waits in
        its present instead): the seat waits for a frame's time, then asks the scheduler for it. When
@@ -736,6 +748,7 @@ void netplay_run(uint64_t frames)
                 fflush(stderr);
                 exit(0);
             }
+            achievements_net_tick(rnet_rb_driver_sim_tick(s_drv), s_rows);   /* the live run of the tick */
             machine_tick();
             rnet_rb_driver_finish_frame(s_drv);
             uint64_t tick = rnet_rb_driver_sim_tick(s_drv);
@@ -765,6 +778,8 @@ void netplay_run(uint64_t frames)
             d_waits++;
             if (!frames && now_us() - held > 2e6) held_screen(now_us() - held);
         }
+        /* the ticks every seat has confirmed (their digests agreed): their frames to the conditions */
+        achievements_net_confirmed(rnet_rb_driver_confirmed_through(s_drv) + 1);
         check_peers(frames != 0, quiescing);
         if (!frames) continue;
         /* The end (the harness's sessions): the seat's rows through `frames` are final once it has run

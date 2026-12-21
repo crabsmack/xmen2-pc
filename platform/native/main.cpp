@@ -700,7 +700,12 @@ extern "C" void plat_frame_end(uint64_t frame)
         present_whole(frame, &s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height(), false);
         return;
     }
-    if (quiet()) return;   /* the probe's first pass, a rollback's replay: nothing is shown or ends */
+    if (quiet()) {   /* the probe's first pass, a rollback's replay: nothing is shown or ends */
+        /* online: a replayed frame's RAM is kept under its tick like a shown one's, for the conditions to read
+           once every seat has confirmed it (achievements.cpp) */
+        if (s_np_quiet && s_probe_pass != 1) achievements_replay_frame(frame);
+        return;
+    }
     if (s_interactive) diag_frame_begin(frame);   /* the log's frame timing: the logic is done */
     achievements_frame(frame);   /* RetroAchievements: the conditions read this frame's RAM (when signed in) */
     maybe_shot(frame);

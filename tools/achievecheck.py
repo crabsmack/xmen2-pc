@@ -30,7 +30,20 @@ with XMEN2_CAPTURE_NOTICES=1 and XMEN2_CAPTURE: the badge fetched into the runne
 "shown" with the unlock, and ~32x32 magenta pixels in the captured notice near the run's end; its control
 serves none: the notice without it and 0 magenta pixels (ffmpeg on PATH reads the captures).
 
-    uv run tools/achievecheck.py [--frames 5200] [--out build/achievecheck] [--json]
+Online (two seats, `xmen2check.py netplay` on a lossy loopback link, the rollback driver forcing a wrong guess
+of the other seat's pad every MISPREDICT_EVERY rows: XMEN2_RB_FORCE_MISPREDICT): the conditions read only the
+ticks every seat has confirmed. The plant (XMEN2_RA_NET_PLANT, test server only) makes the pads each frame's
+tick ran with readable at RetroAchievements' $10000, 2 bytes a seat:
+
+  8101  seat 0's pad with B, C and Start all held   the TAS never holds them together, and a forced guess flips
+  8102  seat 1's pad, the same                       exactly those bits: true only on a mispredicted frame
+
+The rule's session must never unlock 8101/8102, while 8001/8002/8004 unlock at 4,529/4,529/4,533 on both seats,
+both seats read the same confirmed frames (the summary's hash up to frame ONLINE_FRAMES), the digests agree,
+and rollbacks happened (the seats' rollback counts, frames kept and then replaced by a later run). Its control
+(XMEN2_RA_NET_LIVE=1, the old rule: each frame as it is shown) must unlock the plant.
+
+    uv run tools/achievecheck.py [--frames 5200] [--out build/achievecheck] [--no-online] [--json]
 """
 from __future__ import annotations
 
@@ -58,6 +71,12 @@ LOAD_STEP = 4532    # ... loaded at 4 hits: put back, 8004 unlocks at 4,533 agai
 WARNING_ID = 101000001   # RetroAchievements' warning entries start here (rc_client.c RC_CLIENT_ACHIEVEMENT_WARNING_ID)
 BADGE_TAIL = 40     # the badge runs end this many frames after 8001's unlock, its notice (5 s) still showing
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+ONLINE_FRAMES = 4560          # the online sessions' length: past 8004's 4,533
+ONLINE_LINK = "latency=60,jitter=10,loss=2,seed=7"
+MISPREDICT_EVERY = 25         # the driver's forced wrong guess, every this many remote rows
+# B (0x10), C (0x20), Start (0x80): the bits the driver's forced guess flips (netplay.cpp inject_flip_bits),
+# all three held (rcheevos bit 4, 5, 7 of the pad's low byte)
+PLANT = "0xQ{a:x}=1_0xR{a:x}=1_0xT{a:x}=1"
 
 
 def ach(i: int, title: str, cond: str, points: int = 5) -> dict:
@@ -89,13 +108,15 @@ def magenta_near_end(video: Path) -> int | None:
     return sum(1 for i in range(0, len(b) - 2, 3) if b[i] > 200 and b[i + 1] < 60 and b[i + 2] > 200)
 
 
-def fake_server(d: Path, md5: str, badge: bool = False) -> None:
+def fake_server(d: Path, md5: str, badge: bool = False, plant: bool = False) -> None:
     """The test server; with badge, every achievement's badge ("00000") a solid magenta 64x64 PNG
-    (DIR/badges/00000.png)."""
+    (DIR/badges/00000.png); with plant, the online check's 8101/8102 on the pads region at $10000."""
     d.mkdir(parents=True, exist_ok=True)
     if badge:
         (d / "badges").mkdir()
         (d / "badges" / "00000.png").write_bytes(png_solid(64, 64, (255, 0, 255)))
+    planted = [ach(8101, "seat 0's pad guessed (the plant)", PLANT.format(a=0x10001)),
+               ach(8102, "seat 1's pad guessed (the plant)", PLANT.format(a=0x10003))] if plant else []
     sets = {"Success": True, "GameId": 80, "Title": "X-Men 2: Clone Wars (test set)", "ConsoleId": 1,
             "ImageIconUrl": "", "RichPresenceGameId": 80, "RichPresencePatch": "",
             "Sets": [{"AchievementSetId": 1, "GameId": 80, "Title": None, "Type": "core", "ImageIconUrl": "",
@@ -103,7 +124,8 @@ def fake_server(d: Path, md5: str, badge: bool = False) -> None:
                                        ach(8003, "high byte (control)", "0xHc5a9=5"),
                                        ach(8004, "held", f"0xHc5a8=5.{HITS}."),
                                        ach(8005, "always (the warning's control)", "1=1.300."),
-                                       ach(WARNING_ID, "Warning: Unknown Emulator", "1=1.300.", points=0)],
+                                       ach(WARNING_ID, "Warning: Unknown Emulator", "1=1.300.", points=0),
+                                       *planted],
                       "Leaderboards": []}]}
     files = {
         "login2": {"Success": True, "User": "tester", "DisplayName": "Tester", "Token": TOKEN, "Score": 0,
@@ -187,11 +209,74 @@ def launcher_sign_in(out: Path) -> dict:
             "login_sent": "r=login2" in reqs, "shot": str(shots / "achievements.bmp")}
 
 
+ONLINE_LINE = re.compile(r"\[achievements\] online: (live|confirmed), (\d+) frames read from (\d+) confirmed ticks "
+                         r"\(the last tick (-?\d+), frame (\d+)\), (\d+) replaced by a later run, (\d+) runs of a tick "
+                         r"already read, (\d+) never confirmed, (\d+) dropped, peak (\d+) kept, (\d+) before the first "
+                         r"tick, hash ([0-9a-f]{16}) over (\d+) frames")
+
+
+def online_start(out: Path, script: Path, live: bool) -> tuple[subprocess.Popen, Path, Path]:
+    """A two-seat netplay session signed in to the test server with the plant (the old rule with live), started
+    in the background: (process, its directory, its stdout file)."""
+    d = out / ("online-live" if live else "online")
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    fake = d / "server"
+    fake_server(fake, hashlib.md5(common.ROM.read_bytes()).hexdigest(), plant=True)
+    inp = d / "input.input"
+    xmen2check.write_script(xmen2check.input_pads(script)[:ONLINE_FRAMES], inp)
+    env = {**os.environ, "XMEN2_RA_FAKE": str(fake), "XMEN2_RA_USER": "tester", "XMEN2_RA_TOKEN": TOKEN,
+           "XMEN2_NO_MESSAGEBOX": "1", "XMEN2_RB_FORCE_MISPREDICT": str(MISPREDICT_EVERY), "XMEN2_RA_NET_PLANT": "1",
+           "XMEN2_RA_NET_HASH_UPTO": str(ONLINE_FRAMES)}
+    if live:
+        env["XMEN2_RA_NET_LIVE"] = "1"
+    so = d / "netplay.json"
+    cmd = [sys.executable, str(Path(__file__).resolve().parent / "xmen2check.py"), "netplay", "--json", "--seats", "2",
+           "--transport", "lan", "--input", str(inp), "--link", ONLINE_LINK, "--out", str(d / "np"), "--timeout", "900"]
+    f = open(so, "w", encoding="utf-8")
+    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, creationflags=NOWIN)
+    p._out_file = f  # type: ignore[attr-defined]
+    return p, d, so
+
+
+def online_finish(p: subprocess.Popen, d: Path, so: Path) -> dict:
+    """The session's seats: exit, unlocks, the online summary line, the forced guesses, rollbacks, digests."""
+    try:
+        p.wait(timeout=1200)
+    except subprocess.TimeoutExpired:
+        p.kill()   # this process only (by its handle); the harness kills its own seats on its timeout
+        p.wait()
+    p._out_file.close()  # type: ignore[attr-defined]
+    text = so.read_text(encoding="utf-8", errors="replace")
+    j = next((json.loads(l) for l in reversed(text.splitlines()) if l.startswith("{")), {})
+    seats = []
+    for s in j.get("seats", []):
+        log = Path(s["log"]).read_text(encoding="utf-8", errors="replace") if Path(s["log"]).is_file() else ""
+        unlocks: dict[int, list[int]] = {}
+        for m in re.finditer(r"\[achievements\] unlocked (\d+) \"[^\"]*\" at frame (\d+)", log):
+            unlocks.setdefault(int(m.group(1)), []).append(int(m.group(2)))
+        m = ONLINE_LINE.search(log)
+        summ = None
+        if m:
+            g = m.groups()
+            summ = {"rule": g[0], "frames": int(g[1]), "ticks": int(g[2]), "last_tick": int(g[3]), "last_frame": int(g[4]),
+                    "replaced": int(g[5]), "rerun": int(g[6]), "unconfirmed": int(g[7]), "dropped": int(g[8]),
+                    "peak": int(g[9]), "before": int(g[10]), "hash": g[11], "hashed": int(g[12])}
+        dig = Path(s["digest_csv"])
+        seats.append({"seat": s["seat"], "exit": s["exit"], "rollbacks": s.get("rollbacks"),
+                      "replayed_ticks": s.get("replayed_ticks"), "unlocks": unlocks, "online": summ,
+                      "forced_guesses": len(re.findall(r"forced late row", log)),
+                      "digests": dig.read_text() if dig.is_file() else None, "log": s["log"]})
+    return {"ok": j.get("ok", False), "seats": seats, "dir": str(d)}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--frames", type=int, default=5200)
     ap.add_argument("--out", default=str(common.BUILD / "achievecheck"))
     ap.add_argument("--no-launcher", action="store_true")
+    ap.add_argument("--no-online", action="store_true", help="skip the two-seat sessions (~1.5 min, run alongside)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     common.ensure_rom()
@@ -200,6 +285,8 @@ def main() -> int:
     refs = harness.refs_dir()
     script = out / "tas.input"
     xmen2check.stepped_script(refs / "tas.input", refs / "tas-recomp-sync", script)
+    # the online sessions are paced at the console's rate: they run alongside the headless runs below
+    sessions = [] if a.no_online else [online_start(out, script, live=False), online_start(out, script, live=True)]
     hk = f"{SAVE_STEP}:save,{LOAD_STEP}:load"
     plain = run(out / "plain", script, a.frames, {})
     saved = run(out / "saveload", script, a.frames + (LOAD_STEP - SAVE_STEP), {"XMEN2_HOTKEYS": hk})
@@ -254,10 +341,38 @@ def main() -> int:
     if launcher:
         checks["launcher: token and user written"] = launcher["ini_has_token"] and launcher["ini_has_user"]
         checks["launcher: password nowhere"] = not launcher["password_in_ini"] and not launcher["password_in_log"]
+    on = on_live = None
+    if sessions:
+        on, on_live = (online_finish(*s) for s in sessions)
+        st, lv = on["seats"], on_live["seats"]
+        sm = [s["online"] or {} for s in st]
+        got = lambda s, i: (s["unlocks"].get(i) or [None])[0]   # noqa: E731
+        plant_on = lambda ss: sorted({i for s in ss for i in s["unlocks"] if i in (8101, 8102)})   # noqa: E731
+        checks.update({
+            "online: both seats exit 0, the same digests": on["ok"] and len(st) == 2 and all(s["exit"] == 0 for s in st)
+                and bool(st[0]["digests"]) and st[0]["digests"] == st[1]["digests"],
+            f"online: rollbacks happened ({[s['rollbacks'] for s in st]} a seat, {[s['forced_guesses'] for s in st]} "
+            f"forced wrong guesses, {[m.get('replaced') for m in sm]} kept frames replaced by a later run)":
+                all((s["rollbacks"] or 0) > 0 and s["forced_guesses"] > 0 for s in st)
+                and all((m.get("replaced") or 0) > 0 for m in sm),
+            "online: the rule's summary on both seats (confirmed, none dropped)":
+                all(m.get("rule") == "confirmed" and m.get("dropped") == 0 for m in sm) and len(sm) == 2,
+            f"online: both seats read the same confirmed frames up to {ONLINE_FRAMES} "
+            f"({[m.get('hashed') for m in sm]}, hash {[m.get('hash') for m in sm]})":
+                len(sm) == 2 and sm[0].get("hashed") == sm[1].get("hashed") == ONLINE_FRAMES
+                and sm[0].get("hash") == sm[1].get("hash"),
+            "online: 8001/8002 at 4529, 8004 at 4533 on both seats (confirmed frames, the plain run's frames)":
+                len(st) == 2 and all(got(s, 8001) == first(plain, 8001) == 4529 and got(s, 8002) == 4529
+                                     and got(s, 8004) == first(plain, 8004) for s in st),
+            "online: the plant (true only on a mispredicted frame) never unlocks": len(st) == 2 and not plant_on(st),
+            f"online control (the old rule, each frame as shown): the plant unlocks ({plant_on(lv)}), "
+            f"{[s['rollbacks'] for s in lv]} rollbacks":
+                on_live["ok"] and bool(plant_on(lv)) and all((s["rollbacks"] or 0) > 0 for s in lv),
+        })
     ok = all(checks.values())
     res = {"ok": ok, "checks": checks, "plain": plain, "saveload": saved, "control": control, "rewind": rewound,
            "rewind_control": rw_control, "badge": badged, "badge_none": badge_none, "badge_px": [mag, mag_none],
-           "launcher": launcher}
+           "launcher": launcher, "online": on, "online_live": on_live}
     (out / "result.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     if a.json:
         print(json.dumps(res))
@@ -267,6 +382,9 @@ def main() -> int:
         print(f"user agent: {plain['user_agent']}")
         print(f"unlocks: plain {plain['unlocks']}, save/load {saved['unlocks']}, control {control['unlocks']}, "
               f"rewind {rewound['unlocks']}, its control {rw_control['unlocks']}")
+        if on:
+            print(f"online: unlocks {[s['unlocks'] for s in on['seats']]}, control {[s['unlocks'] for s in on_live['seats']]}; "
+                  f"summary {[s['online'] for s in on['seats']]}")
         print("PASS" if ok else "FAIL", out / "result.json")
     return 0 if ok else 1
 
