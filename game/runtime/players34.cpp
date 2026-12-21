@@ -22,11 +22,16 @@ template <class T> static inline void swap_mem(T &a, T &b)
 }
 
 /* players 3-4's objects, and the objects one of them made (its shots, its cards: P34_TagNew), which
-   draw and run in its context too (their tiles are in its VRAM area) */
+   draw and run in its context too (their tiles are in its VRAM area). Magneto's magnetic globe is a
+   static of its own (g_MagneticGlobObj), not in the table: its owner is g_P34GlobOwner. Out of its
+   thrower's context a player 3-4 Magneto's ground globe, whose tiles are the last 7 of player 2's
+   area by number, was uploaded into player 2's real tiles: a player 2 Gambit's cards, preloaded
+   there, showed the globe's art for the rest of the stage (issue #9). */
 extern "C" int P34_Index(const void *obj)
 {
 	if (obj == (const void *)&g_Player3) return 3;
 	if (obj == (const void *)&g_Player4) return 4;
+	if (obj == (const void *)&g_MagneticGlobObj) return g_opt.players > 2 ? g_P34GlobOwner : 0;
 	if (g_opt.players > 2 && g_ObjStorage) {
 		uintptr_t u = (uintptr_t)obj, s = (uintptr_t)(void *)g_ObjStorage;
 		uintptr_t n = (uintptr_t)(g_ObjCount - 2) * 0xC2u;

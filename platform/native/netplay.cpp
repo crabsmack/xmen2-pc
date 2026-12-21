@@ -73,7 +73,9 @@ void     main_np_write_rows(uint64_t upto);
                                                  its episodes and repairs changed), the game unchanged;
                                                  8: players 3-4 with the pause cheats, the pause's end, the
                                                  camera with players 1-2 out, its look, Beast's throw, the
-                                                 Cyclops beam's reset and two camera starts (GitHub issue #9) */
+                                                 Cyclops beam's reset and two camera starts, and a player
+                                                 3-4 Magneto's magnetic globe in its thrower's context
+                                                 (GitHub issue #9) */
 
 /* The input delay D is 5 ticks (83 ms), the rollback driver's own floor, and stays there: the
    scheduler's auto-delay (which would grow D with the link's latency, to 150 ms on the `mid`

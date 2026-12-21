@@ -43,6 +43,8 @@ typedef struct PlayerX {
 #define g_P34StartWait		XM_RGA(u8, 0x02A0)	/* [0-3]: players 1-4 pressed Start on the player select while a
 							   slot was busy: it is taken once none is (P34_TakeStart) */
 #define g_P34HudPanels		XM_RG(u8, 0x02A4)	/* players 1-2 in play (bits 0, 1) when HUD_Redraw last drew their panels */
+#define g_P34GlobOwner		XM_RG(s16, 0x02A6)	/* the player 3-4 whose Magneto threw the magnetic globe (g_MagneticGlobObj,
+							   a static, not an object of the table: MagneticGlob_New), else 0 */
 #define g_P34Slot		XM_RGA(BigSprite, 0x0300)	/* [0] player 3's select slot, [1] player 4's ($42 bytes each) */
 #define P34_SPR_TABLE(k)	(0x0400 + 0x300 * ((k) - 3))	/* player k's sprite table: 82 hardware sprites */
 #define P34_SPR_MAIN		0x1000	/* the main sprite table with three or more players: 162 (SPR_STOP) */

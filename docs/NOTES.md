@@ -2971,6 +2971,34 @@ more players; NP_VERSION 5 (d396db9) isn't released yet, so it isn't bumped agai
   tick 600: the host ends 0.2 s later with "Online play stopped: player 2 left the game"; the guest
   killed: 15.2 s, "lost the connection". The harness's sessions (2 seats lan, 60 ms, 2% loss; 4
   seats hub, players=4 at Apocalypse, 40 ms, 1% loss) end as before, every seat's digest equal.
+### A player 3-4 Magneto's globe in player 2's tiles (issue #9, 2026-12-21)
+
+Reported: "sometimes when using gambit and magneto gambit powers change colors to those of magneto"
+(four players). Cause: Magneto's ground shot gives its globe the last 7 tiles of his own VRAM area
+(Magneto_FireShot, 1CE22C.c: `spr.tileBase + g_PlayerTiles - 7`), and a player 3-4 has player 2's
+tile numbers. The globe is a static of its own (g_MagneticGlobObj, MagneticGlob_New 157C5C.c), not
+an object of the table, so Obj_FindFreeSlot's P34_TagNew never saw it: it ran and drew out of its
+thrower's context and its frames were uploaded into player 2's real tiles. A player 2 Gambit keeps
+his card frames there (Gambit_Init 1D029E.c: the last 13 tiles, preloaded once), so from the first
+globe on, his cards showed the globe's art until his next Init. Any other player 2 got the same 7
+tiles overwritten until its next frame upload. The original two-player game can't do it (each
+player's globe goes in its own area); the air shot's tiles are the fixed $7BE, outside both.
+
+- **Fix**: P34_Index takes the globe as g_P34GlobOwner's (set in MagneticGlob_New to the player whose
+  code runs, 0 for players 1-2, the boss and the clone), so it runs, draws and uploads in its
+  thrower's context: its tiles go to that player's own (s_chr), its sprite to that player's table
+  (drawn behind the main table's, as every player 3-4 shot). NP_VERSION 8.
+- **Checked** (scene 1, `players=4,magneto=1,lives=inf`, everyone pressing Up+A then Up+B, VRAM from
+  `XMEN2_SYNC_DUMP` every second frame of the stage): Gambit's 13 card tiles in VRAM changed 32 times
+  with Gambit player 2 and Magneto player 3, 32 with Magneto player 4, 0 after the fix; player 2's
+  last 13 (Cyclops) changed 28 times with Gambit 3 / Magneto 4, 0 after, 0 with no Magneto at all.
+  Controls equal byte for byte before and after (frames and dumps): two players (Magneto 1 / Gambit
+  2), four players with Magneto 1 or 2. The frames show player 2's cards in the globe's art before
+  and as cards after; the globe itself looks the same.
+- The flux bomb is a static too (g_FluxBombObj) but draws the shared g_FluxBombSpr in the common
+  tiles: no change. Not checked: Psylocke as player 3-4 stunning a BIONPC: BioNpc_DrawStunned
+  (114B2E.c, an enemy's draw, main context) draws g_PsylockeFxSpr, whose tiles are the last 16 of
+  her area by number, so likely player 2's pixels there instead of the psi flicker.
 
 ### Ideas, not scheduled: costumes, duplicates, more players, own cameras (2026-10-27)
 
