@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ.setdefault("XMEN2_PRIORITY", "normal")   # timings: not the background priority (common.py)
 import common  # noqa: E402
 import harness  # noqa: E402
 

@@ -2928,12 +2928,20 @@ more players; NP_VERSION 5 (d396db9) isn't released yet, so it isn't bumped agai
     in their context), not only player 1 or 2.
   - Cyclops_ResetBeams (a scene's end) ends a player 3-4 Cyclops's beam and clears g_P34BeamTable.
   - SpaceB1's and CloneA5's camera starts: "both players alive" is "two or more in play" (P34_InPlay).
+  - **SiberiaB1's opening** (SiberiaB1_FrameHook, 0FCCAE; the user, the same day: "fix any other actual
+    bugs you identified"): when player 2 joins, the opening music (sounds $27-$2F) stops and the stage
+    music starts again for the players; a player 3-4 joining first got neither, so the opening went
+    on. Now a player 3-4 in play does the same. R11's sweep had left it ("player 2 is in play whenever
+    3-4 are", below): not in the opening, where each pad joins on its own Start (boot.input joins
+    1, 3, 4, then 2: `alive 5` at frame 425). Checked: boot.input `players=4`, the notes logged
+    (XMEN2_KEYON_LOG): the opening's song $2F played to frame 1478 before, not at all after (stopped
+    at player 3's join, as at player 2's); soundcheck `--only boot` 4 of 4 ok.
 - **Left as they are** (the user's call or no effect):
   - The friendly-fire cheat (Player2_MakeHostile: player 2 moves to the enemy hit lists, palette
     line 3) needs a rule for four players (everyone against everyone doesn't fit the two-sided hit
-    lists; teams would). Not built: the user's call.
-  - SiberiaB1's opening restarts the stage music for two players when player 2 joins; a player 3-4
-    joining first doesn't. The music's parts with players 3-4 are R9's; not changed.
+    lists; teams would). Not built. The user, the same day: "I don't want to support friendly fire
+    as yet" (a hidden flag for testing at most, never in a release); the original's cheat stays as
+    it is (player 2 against the others).
   - Pause_LinkSprites (the pause's sprite list ends after players 1-2's): players 3-4 are drawn from
     their own tables, so nothing to change.
 - **full_rate_2p = auto** (the user, the same day, on #9's slowdown: "have full rate 2 player
@@ -2996,9 +3004,27 @@ player's globe goes in its own area); the air shot's tiles are the fixed $7BE, o
   2), four players with Magneto 1 or 2. The frames show player 2's cards in the globe's art before
   and as cards after; the globe itself looks the same.
 - The flux bomb is a static too (g_FluxBombObj) but draws the shared g_FluxBombSpr in the common
-  tiles: no change. Not checked: Psylocke as player 3-4 stunning a BIONPC: BioNpc_DrawStunned
-  (114B2E.c, an enemy's draw, main context) draws g_PsylockeFxSpr, whose tiles are the last 16 of
-  her area by number, so likely player 2's pixels there instead of the psi flicker.
+  tiles: no change.
+- **Psylocke's psi flicker, the same class** (2026-12-21): BioNpc_DrawStunned (114B2E.c, a stunned
+  enemy's draw, main context) draws g_PsylockeFxSpr, whose tiles are the last 16 of her area by
+  number: a player 3-4 Psylocke's flicker came from player 2's real tiles (with a player 2 Cyclops in
+  CloneA1: nothing at all). Now drawn in her context when the sprite is a player 3-4's (P34_Switch),
+  from her own tiles, behind the main table as every player 3-4 sprite (so the stunned body hides
+  the part over it; the original draws it in front). Checked: scene 38 (CloneA1) `players=3`,
+  Beast / Cyclops / Psylocke walking and striking (Psylocke's ground A, hit type $D/$F): a stunned
+  BIOSENTINEL in sync dumps 1111-1117 (a draw node with $114B2E); frames 1000-2400 against the
+  build before: only the 15 frames of the stun differ (the flicker drawn around it), and with
+  Psylocke player 2 (the original's path) all 1,400 frames equal.
+- **The sweep for the class** (the user: "a broader class fix of drawing effects in the context of
+  the owning player?"): objects a player 3-4 makes are tagged (P34_TagNew) and run and draw in its
+  context, so what can escape is (a) a static object outside the table, (b) a player's sprite or
+  tile numbers drawn by someone else's code. Every use of g_P1VramTile / g_P2VramTile /
+  g_PlayerTiles in game/c is a character's Init (run in its context) or the scene's VRAM layout;
+  the player sprites kept beside the main one (Beast's waveSpr, Gambit's cardTile, Psylocke's
+  fxSpr) are read only by their owner's code and its tagged objects, except fxSpr through
+  g_PsylockeFxSpr (fixed above); the statics (g_MagneticGlobObj, fixed; g_FluxBombObj,
+  g_FluxBombSpr, g_HitSparkSpr: the common tiles; g_WaterSplashSpr: swapped with player 2's
+  splash) need nothing more.
 
 ### Ideas, not scheduled: costumes, duplicates, more players, own cameras (2026-10-27)
 

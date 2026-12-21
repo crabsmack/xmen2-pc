@@ -65,6 +65,11 @@ Static recompilation of **X-Men 2: Clone Wars** (Sega Genesis, USA/Europe, SHA-1
   `xmen2disasm/docs/LESSONS.md`, which also lists this repo's open speed-ups, such as
   runner-native savestates for fuzz runs. Headless traces, verify and `tools/gate.py` play
   private runner copies and run side by side.)
+- **Background priority**: every tool that imports `tools/common.py` lowers itself (CPU below
+  normal, I/O and memory low; its builds, runners and pools inherit it) and turns off MSBuild's
+  reused nodes (they keep the priority of whatever build started them). `XMEN2_PRIORITY=normal`
+  turns it off, for timings only (bench.py sets it). The kit's background-priority ruling; before
+  2026-12-21 every tool ran at normal priority and builds slowed the user's desktop.
 - No CI (the ROM can't be in it): the gate is `uv run tools/phase.py 2` in xmen2disasm.
   Commit and push after every green batch (trunk-based, `main`).
 

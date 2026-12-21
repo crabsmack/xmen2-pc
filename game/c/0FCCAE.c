@@ -37,7 +37,12 @@ void SiberiaB1_FrameHook(void)
 	if (g_SiberiaIntro) {
 		if (g_Player1.x >> 8 > 0x360)
 			g_SiberiaIntro = 0;
+#if defined(XMEN2_NATIVE)
+		/* phase 7: a player 3-4 joining (P34_StartLife) restarts it for the players as player 2 does */
+		if (IS_ALIVE(&g_Player2) || (g_opt.players > 2 && P34_AliveCount())) {
+#else
 		if (IS_ALIVE(&g_Player2)) {
+#endif
 			Snd_Stop(0x27);
 			Snd_Stop(0x28);
 			Snd_Stop(0x29);

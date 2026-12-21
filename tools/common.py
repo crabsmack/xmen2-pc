@@ -20,6 +20,36 @@ ROM_SHA1 = "61409e6cf6065ab67d8952b891d8edcf47777193"
 EXE_NAME = "XMen2Recomp.exe" if sys.platform == "win32" else "XMen2Recomp"
 
 
+def lower_priority() -> None:
+    """Background priority (the kit's background-priority ruling, its dkit.nowin.lower_self): this
+    process to CPU below normal, I/O and memory priority low. Windows gives a below-normal process's
+    children its class, so builds, runners and the harness's pools all yield to the user's own work
+    and still take every idle core. XMEN2_PRIORITY=normal turns it off (a timing measurement that must
+    not be preempted: bench.py). Before this every tool ran at normal priority and a build's 32
+    compilers made the desktop slow (the user, 2026-12-21)."""
+    if sys.platform != "win32" or os.environ.get("XMEN2_PRIORITY", "").lower() == "normal":
+        return
+    # MSBuild's reused worker nodes keep the class of the build that started them (a normal one ran
+    # this build's compilers at normal priority, measured): fresh nodes, gone after the build
+    os.environ["MSBUILDDISABLENODEREUSE"] = "1"
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    h = wintypes.HANDLE(k32.GetCurrentProcess())
+    k32.SetPriorityClass(h, 0x00004000)         # BELOW_NORMAL_PRIORITY_CLASS
+    io = ctypes.c_ulong(1)                      # IoPriorityLow
+    ctypes.WinDLL("ntdll").NtSetInformationProcess(h, 33, ctypes.byref(io), 4)   # ProcessIoPriority
+
+    class _MemPrio(ctypes.Structure):
+        _fields_ = [("MemoryPriority", wintypes.ULONG)]
+    mp = _MemPrio(2)                            # MEMORY_PRIORITY_LOW
+    k32.SetProcessInformation(h, 0, ctypes.byref(mp), ctypes.sizeof(mp))   # ProcessMemoryPriority
+
+
+lower_priority()
+
+
 def sha1(p: Path) -> str:
     return hashlib.sha1(p.read_bytes()).hexdigest()
 
