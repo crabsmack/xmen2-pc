@@ -49,6 +49,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capacity  # noqa: E402
 import common  # noqa: E402
 
 INPUTS = common.GAME / "mp_inputs"
@@ -200,7 +201,7 @@ def main() -> int:
     ap.add_argument("--seeds", default="1,40", help="session seeds (the characters players 2-4 draw), comma-separated")
     ap.add_argument("--options", default=";full_rate_2p=1",
                     help="option sets added to players=N, ';'-separated (default: none, and full_rate_2p=1)")
-    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
+    ap.add_argument("--jobs", type=int, default=capacity.jobs()[0])
     a = ap.parse_args()
     common.ensure_rom()
     items: list[tuple[str, int | None]] = []

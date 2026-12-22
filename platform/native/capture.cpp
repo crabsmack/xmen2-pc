@@ -6,6 +6,13 @@
  *                       scene and the game options (`tools/capture.py` reads it). A frame run again
  *                       (a rollback, a savestate load) replaces what followed it, so the file is the
  *                       timeline that was shown.
+ *                       A playtest build (no build.txt beside the program: a dev build; or a package made with
+ *                       `package --playtest`: playtest.txt) records every played run by itself, to
+ *                       recordings/xmen2-<UTC time>.input beside the program (the user's app-data folder when
+ *                       that can't be written), the newest 20 kept; a release package doesn't. XMEN2_RECORD=0
+ *                       or 1 decides it for any build. These are saved once a minute and by a crash too, and
+ *                       every 60th sync point's digest goes in (`# row SYNC FRAME DIGEST`), so
+ *                       `tools/capture.py check` can say whether a replay is the same game.
  *   XMEN2_CAPTURE=F     every display period's picture (a frame shown twice, as two players at the
  *                       original 30 Hz are, is written twice: the video is in the sound's time),
  *                       lossless (FFV1 in Matroska), through an ffmpeg on PATH, on
@@ -31,9 +38,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -46,6 +55,7 @@ extern "C" {
 
 std::string options_game_text(void);
 int options_first_scene(void);
+uint64_t netplay_record_final(void);   /* netplay.cpp: the last frame no rollback can change, ~0 offline */
 
 /* ---- sound: the class of each song, the stem filter ------------------------------------------------- */
 
@@ -292,37 +302,138 @@ extern "C" bool capture_mute_snd2(void) { snd_init(); return s_stem == CLS_SFX; 
 
 /* ---- the inputs ---------------------------------------------------------------------------------- */
 
-static const char *s_rec_path;
+struct RecRow { uint64_t sync, frame, digest; };
+static std::string s_rec_path;
+static bool s_rec_auto;                       /* a playtest build's own: saved as it goes, its name only in the log */
 static std::vector<std::array<uint16_t, 4>> *s_rec;
+static std::vector<RecRow> s_rec_rows;        /* [k]: sync point k * REC_ROW_EVERY */
+static std::vector<uint64_t> s_rec_f10;       /* the frames F10 changed the wide game's view in */
+static std::string s_rec_options;             /* as the run began: F10 changes them, and is replayed */
 
-static void rec_write(void)
+/* The recording's first `frames` frames to its file: through a second file, so a kill while it is written
+   leaves the last one. */
+static bool rec_write_to(size_t frames)
 {
-    if (!s_rec_path || !s_rec) return;
-    FILE *f = fopen(s_rec_path, "w");
-    if (!f) { fprintf(stderr, "[capture] cannot write %s\n", s_rec_path); return; }
-    fprintf(f, "# xmen2 input recording: %zu runner frames\n", s_rec->size() > 0 ? s_rec->size() - 1 : 0);
+    std::string tmp = s_rec_path + ".tmp";
+    FILE *f = fopen(tmp.c_str(), "w");
+    if (!f) return false;
+    fprintf(f, "# xmen2 input recording: %zu runner frames\n", frames);
     fprintf(f, "# session %llu\n", (unsigned long long)machine_session_seed());
     const char *env_scene = getenv("XMEN2_DEBUG_SCENE");
     fprintf(f, "# scene %d\n", options_first_scene() >= 0 ? options_first_scene() : env_scene && *env_scene ? atoi(env_scene) : -1);
-    fprintf(f, "# options %s\n", options_game_text().c_str());
-    size_t n = 0;
-    for (size_t i = 1; i < s_rec->size(); i++) {
+    fprintf(f, "# options %s\n", (s_rec_options.empty() ? options_game_text() : s_rec_options).c_str());
+    size_t n = 0, k = 0;
+    for (size_t i = 1; i <= frames; i++) {
         const auto &p = (*s_rec)[i];
-        bool last = i + 1 == s_rec->size();
+        bool last = i == frames;
         n++;
+        for (; k < s_rec_f10.size() && s_rec_f10[k] <= i; k++)
+            if (s_rec_f10[k] == i) {   /* F10 before frame i: the frames up to it, then the key */
+                if (n > 1) fprintf(f, "PADS %X %X %X %X\nWAIT %zu\n", p[0], p[1], p[2], p[3], n - 1);
+                fprintf(f, "F10\n");
+                n = 1;
+            }
         if (last || (*s_rec)[i + 1] != p) {
             fprintf(f, "PADS %X %X %X %X\nWAIT %zu\n", p[0], p[1], p[2], p[3], n);
             n = 0;
         }
     }
-    fclose(f);
-    fprintf(stderr, "[capture] wrote %s (%zu frames)\n", s_rec_path, s_rec->size() > 0 ? s_rec->size() - 1 : 0);
+    for (const RecRow &r : s_rec_rows)
+        if (r.sync && r.frame <= frames)
+            fprintf(f, "# row %llu %llu %016llx\n", (unsigned long long)r.sync, (unsigned long long)r.frame, (unsigned long long)r.digest);
+    bool ok = !ferror(f);
+    ok = fclose(f) == 0 && ok;
+    std::error_code ec;
+    if (ok) std::filesystem::rename(tmp, s_rec_path, ec);   /* replaces it */
+    return ok && !ec;
+}
+
+static size_t rec_all(void) { return s_rec && s_rec->size() > 1 ? s_rec->size() - 1 : 0; }
+
+static size_t rec_frames(void)   /* while the run goes on: what no rollback can change any more */
+{
+    size_t n = rec_all();
+    uint64_t final = netplay_record_final();
+    return final < n ? (size_t)final : n;
+}
+
+static void rec_write(void)   /* at exit: netplay.cpp has cut it to the final frames (capture_record_truncate) */
+{
+    if (s_rec_path.empty() || !s_rec) return;
+    size_t n = rec_all(), sep = s_rec_path.find_last_of("/\\");
+    if (s_rec_auto && !n) return;   /* closed before a frame */
+    const std::string shown = s_rec_auto && sep != std::string::npos ? "recordings/" + s_rec_path.substr(sep + 1) : s_rec_path;
+    if (rec_write_to(n)) fprintf(stderr, "[capture] wrote %s (%zu frames)\n", shown.c_str(), n);
+    else fprintf(stderr, "[capture] cannot write %s\n", shown.c_str());
+}
+
+extern "C" bool capture_recording(void) { return s_rec != nullptr; }
+
+/* diag.cpp's crash note: what was played up to here, which is what the report is about */
+extern "C" void capture_record_save(void)
+{
+    if (s_rec_auto && rec_frames()) rec_write_to(rec_frames());
+}
+
+extern "C" void capture_record_row(uint64_t sync, uint64_t frame, uint64_t digest)
+{
+    if (!s_rec) return;
+    size_t k = (size_t)(sync / REC_ROW_EVERY);
+    s_rec_rows.resize(k);   /* run again (a rollback, a rewind): what followed is gone */
+    s_rec_rows.push_back({ sync, frame, digest });
+}
+
+extern "C" void capture_record_f10(void)
+{
+    if (s_rec) s_rec_f10.push_back(s_rec->size());   /* the frame whose pads come next */
+}
+
+/* A played run's start (main.cpp): a playtest build's recording begins. A folder that can't be written
+   gives the user's own; none of either, the game plays on without one. */
+extern "C" void capture_record_playtest(void)
+{
+    namespace fs = std::filesystem;
+    if (s_rec) return;   /* --record-inputs */
+    std::error_code ec;
+    const std::string exe = options_exe_dir();
+    const char *e = getenv("XMEN2_RECORD");
+    bool on = e && *e ? strcmp(e, "0") != 0 : !fs::exists(exe + "/build.txt", ec) || fs::exists(exe + "/playtest.txt", ec);
+    if (!on) return;
+    char name[64];
+    time_t t = time(nullptr);
+    struct tm *g = gmtime(&t);
+    if (!g || !strftime(name, sizeof name, "xmen2-%Y%m%d-%H%M%S", g)) return;
+    for (const std::string &base : { exe, options_user_dir() }) {
+        if (base.empty()) continue;
+        fs::path dir = fs::path(base) / "recordings";
+        fs::create_directories(dir, ec);
+        std::string p = (dir / (std::string(name) + ".input")).string();
+        for (int i = 2; fs::exists(p, ec) && i < 100; i++)   /* two started in the same second (seats side by side) */
+            p = (dir / (std::string(name) + "-" + std::to_string(i) + ".input")).string();
+        FILE *f = fopen(p.c_str(), "w");   /* taken now: the next one in this second sees it */
+        if (!f) continue;
+        fclose(f);
+        std::vector<fs::path> old;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            std::string n = it->path().filename().string();
+            if (n.rfind("xmen2-", 0) == 0 && it->path().extension() == ".input") old.push_back(it->path());
+        }
+        std::sort(old.begin(), old.end());   /* by their names: oldest first */
+        for (size_t i = 0; i + 20 < old.size(); i++) fs::remove(old[i], ec);
+        capture_record_start(p.c_str());
+        s_rec_auto = true;
+        fprintf(stderr, "[capture] playtest build: this run's inputs go to recordings/%s%s\n",
+                fs::path(p).filename().string().c_str(), base == exe ? "" : " in the user's app-data folder (xmen2-pc)");
+        return;
+    }
+    fprintf(stderr, "[capture] playtest build: nowhere to write this run's inputs\n");
 }
 
 extern "C" void capture_record_start(const char *path)
 {
     s_rec_path = path;
     s_rec = new std::vector<std::array<uint16_t, 4>>(1);
+    s_rec_rows.reserve(4096);
     atexit(rec_write);
 }
 
@@ -336,7 +447,10 @@ extern "C" void capture_record_truncate(uint64_t frames)
 extern "C" void capture_record_pads(uint64_t frame, const uint16_t pad[4])
 {
     if (!s_rec || !frame) return;
+    if (s_rec_options.empty()) s_rec_options = options_game_text();   /* the first frame: a guest has the host's */
     if (s_rec->size() > frame) s_rec->resize(frame);   /* run again: what followed is gone */
+    while (!s_rec_f10.empty() && s_rec_f10.back() > frame) s_rec_f10.pop_back();
+    if (s_rec_auto && frame % 3600 == 0 && s_rec->size() == frame) rec_write_to(rec_frames());   /* once a minute: a kill keeps the rest */
     while (s_rec->size() < frame) s_rec->push_back(s_rec->back());
     s_rec->push_back({ pad[0], pad[1], pad[2], pad[3] });
 }

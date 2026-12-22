@@ -145,7 +145,9 @@ def main() -> int:
     h = header(inp)
     out = Path(a.out).resolve()
     o = parse_options(h["options"]) | parse_options(a.options) | ({"players": str(a.players)} if a.players else {})
-    o.pop("widescreen_gameplay", None)
+    o.pop("widescreen_gameplay", None)   # set per case under its old name, which --ref-exe's older builds know too
+    if o.get("widescreen") == "16:9-gameplay":
+        o["widescreen"] = "16:9"
     opts = ",".join(f"{k}={v}" for k, v in o.items())
     cases = {"ws1": (exe(), 1), "ws0": (exe(), 0)}   # name: runner, widescreen_gameplay
     if a.ref_exe:

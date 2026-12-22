@@ -10,11 +10,11 @@
  * game to its next sync point), and the snapshot keyed t is the state before it (at sync point t;
  * key 0 right after power-on). Seat i plays pad i+1 (seats 2 and 3: g_pad34). Every seat runs the
  * session machine with the host's seed. Seat 0 hosts: its game options (R10, R12: all but high_fps,
- * and widescreen unless widescreen_gameplay is 1), the seed and the start scene are sealed into the
+ * and widescreen unless it is 16:9-gameplay), the seed and the start scene are sealed into the
  * session before tick 0 (a pre-match state transfer, then checked by the driver's mod-set handshake:
  * a seat with another set refuses the match); each seat keeps its own high_fps and presentation-only
  * 16:9 view (the canonical digest leaves the picture's state out). F10 is refused online only with
- * widescreen_gameplay=1.
+ * widescreen=16:9-gameplay.
  *
  * A replay (INLINE: inside poll_admit) is quiet: the ticks run, rows and digests are rewritten (a
  * seat's sync.csv and digest.csv are its final timeline, written when the session ends), nothing is
@@ -60,7 +60,7 @@ void     main_np_write_rows(uint64_t upto);
 
 #define NP_PAD_MASK 0x0FFFu
 #define NP_PERIOD_US 16688.9   /* NTSC: 262 lines of 3420 master clocks at 53.693175 MHz */
-#define NP_VERSION "xmen2-native-netplay-8"   /* 2: the digest without the picture's state (R12); 3: v1.0.1, the
+#define NP_VERSION "xmen2-native-netplay-9"   /* 2: the digest without the picture's state (R12); 3: v1.0.1, the
                                                  game with players 3-4 changed (enemies' targets, player 2's
                                                  pick, the camera with none in play); 4: v1.1.0, again (the
                                                  four-column select, the panels redrawn on a player 1-2's join);
@@ -76,7 +76,9 @@ void     main_np_write_rows(uint64_t upto);
                                                  camera with players 1-2 out, its look, Beast's throw, the
                                                  Cyclops beam's reset and two camera starts, and a player
                                                  3-4 Magneto's magnetic globe in its thrower's context
-                                                 (GitHub issue #9) */
+                                                 (GitHub issue #9);
+                                                 9: the wide game sealed as widescreen=16:9-gameplay,
+                                                 not widescreen_gameplay=1 */
 
 /* The input delay D is 5 ticks (83 ms), the rollback driver's own floor, and stays there: the
    scheduler's auto-delay (which would grow D with the link's latency, to 150 ms on the `mid`
@@ -595,15 +597,20 @@ static void start_transport(void)
 
 /* --record-inputs in a played session (it ends at the window): the frames every remote seat's real
    input has reached, less a second for a correction still to come, are final */
-static void record_cut(void)
+uint64_t netplay_record_final(void)   /* capture.cpp's saves while the session runs: ~0 offline */
 {
-    if (!s_session || !s_drv) return;
+    if (!s_session || !s_drv) return ~0ull;
     uint64_t cut = rnet_rb_driver_sim_tick(s_drv);
     for (int i = 0; i < N.seats; i++) {
         rnet_u32 tip = 0;
         if (i != N.seat && rnet_session_remote_tip(s_session, i, &tip) && tip < cut) cut = tip;
     }
-    capture_record_truncate(cut > 60 ? cut - 60 : 0);
+    return cut > 60 ? cut - 60 : 0;
+}
+
+static void record_cut(void)
+{
+    if (s_session && s_drv) capture_record_truncate(netplay_record_final());
 }
 
 void netplay_run(uint64_t frames)

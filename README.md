@@ -169,7 +169,7 @@ path = C:\Games\xmen2.bin
 | Option | What it does |
 |---|---|
 | `widescreen=16:9` | A 16:9 view in the stages; the game plays as in 4:3 (the Cerebro screens stay 4:3). F10 toggles it. The default, `auto`, is 16:9 on a display wider than 3:2 (16:10, 16:9, ultrawide), else 4:3 |
-| `widescreen_gameplay=1` | With widescreen: enemies wake and appear across the wide view, and the camera keeps it inside the stage (changes the game) |
+| `widescreen=16:9-gameplay` | The 16:9 view, and enemies wake and appear across all of it, with the camera kept inside the stage (changes the game). Up to v1.9.0 this was `widescreen_gameplay=1`, which still works |
 | `high_fps=144` | Frames in between the game's own for a 120/144/165/240 Hz display (any rate from 61 to 1000). F9 toggles it. The default, `auto`, is the display's own rate when it is over 60 Hz (and follows the window to another display), else off |
 | `shader_preset=PATH` | The picture through a RetroArch shader preset (`.slangp`): see [Shader presets](#shader-presets). F8 turns it off and on. The default, empty, is the plain picture |
 | `scaling=integer` | How the picture is enlarged to the window: see [Scaling](#scaling). F4 switches it. The default, `sharp_bilinear`, fills the window with every pixel the same size |
@@ -230,7 +230,7 @@ Rollback netplay for two to four players, each on their own machine with their o
 The host (seat 0) chooses the options that change the game, and every seat plays with them.
 The picture and sound options (`high_fps`, the 16:9 view, `shader_preset`, `scaling`, `music_voices`,
 `sample_retime`, `sample_smooth`, `fm_chip`) are each seat's own,
-except that with the host's `widescreen_gameplay=1` the 16:9 view is the host's too (F10 is off).
+except that with the host's `widescreen=16:9-gameplay` the 16:9 view is the host's too (F10 is off).
 
 There is no lobby or server: one player hosts, and the others connect to the host.
 
@@ -321,7 +321,8 @@ and plays every player's part in full, where the game thins each part with two p
 ### Reporting a problem
 
 Started with a double-click, the game writes its log to `xmen2.log` beside the program (the run
-before's goes to `xmen2.prev.log`, so after a crash it is that one). From a terminal, or from
+before's goes to `xmen2.prev.log`, so after a crash it is that one). If that folder can't be
+written, the log goes to `%LOCALAPPDATA%\xmen2-pc` (Linux: `~/.local/state/xmen2-pc`). From a terminal, or from
 RecompLauncher, the log is the program's output as before. Attach it to an
 [issue](https://github.com/crabsmack/xmen2-pc/issues): it says which build, the PC's system,
 graphics card and displays, the options, and what happened when (screens, frames that came late,

@@ -17,6 +17,8 @@ void        options_init(int *argc, char **argv);   /* options.cpp: --options, x
 void        options_toggle_high_fps(void);          /* played: F9 */
 void        options_toggle_widescreen(void);        /* played: F10 (from the next screen) */
 void        options_set_widescreen(int on);
+void        options_settle_old_gameplay(bool wide);   /* an old file's widescreen_gameplay=1 with auto: the display is known */
+std::string options_user_dir(void);               /* the user's app-data folder for this program, "" if none */
 void        options_set_first_scene(int scene);     /* --scene N: a new game starts there */
 int         options_first_scene(void);              /* -1: none */
 std::string options_exe_dir(void);                  /* the runner's folder (xmen2.ini's) */
@@ -191,6 +193,12 @@ bool capture_solo_keeps(uint8_t song);                     /* sound2.cpp: XMEN2_
 void capture_record_start(const char *path);               /* --record-inputs */
 void capture_record_pads(uint64_t frame, const uint16_t pad[4]);
 void capture_record_truncate(uint64_t frames);              /* netplay.cpp: only frames 1..n are final */
+void capture_record_playtest(void);                        /* main.cpp: a played run of a playtest build records by itself */
+bool capture_recording(void);
+void capture_record_row(uint64_t sync, uint64_t frame, uint64_t digest);   /* plat_sync_row: every REC_ROW_EVERY-th */
+void capture_record_f10(void);                             /* F10 with the wide game: the replay presses it too */
+void capture_record_save(void);                            /* the file as of now (diag.cpp: a crash) */
+#define REC_ROW_EVERY 60
 void capture_video_frame(const uint32_t *fb, int stride, int w, int h);   /* XMEN2_CAPTURE */
 void capture_video_repeat(void);                           /* plat_frame_repeat: the same picture again */
 

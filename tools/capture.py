@@ -12,6 +12,13 @@ chips' DC bias), and take.json. The two stems are rendered in two runs of the sa
 end with the same game: their digests are compared, and a mismatch is an error. --options adds
 presentation options (widescreen, high_fps is not captured: the capture is the game's frames); the
 take's game options, session seed and start scene come from its header.
+
+    uv run tools/capture.py check TAKE [--exe EXE]
+
+Plays a recording headless and compares the game with the rows it carries (`# row SYNC FRAME DIGEST`, every
+60th sync point: --record-inputs, and a playtest build's recordings/*.input). Exit 0: the same game to the
+last row, so what was seen in it can be replayed; 1: the first row that differs (another build's game, or an
+input the recording missed); 2: nothing to compare.
 """
 from __future__ import annotations
 
@@ -51,6 +58,46 @@ def read_header(path: Path) -> dict:
 def native_exe() -> Path:
     exe = common.BUILD / "Release" / ("XMen2Native.exe" if sys.platform == "win32" else "XMen2Native")
     return exe if exe.is_file() else common.BUILD / "XMen2Native"
+
+
+def read_rows(path: Path) -> list[tuple[int, int, str]]:
+    """The recording's (sync, frame, digest) rows."""
+    rows = []
+    for line in path.read_text().splitlines():
+        w = line.split()
+        if w[:2] == ["#", "row"] and len(w) == 5:
+            rows.append((int(w[2]), int(w[3]), w[4].lower()))
+    return rows
+
+
+def check(a) -> int:
+    import tempfile
+    take = Path(a.take).resolve()
+    h, rows = read_header(take), read_rows(take)
+    if not rows or not h["frames"]:
+        print(f"{take.name}: {h['frames']} frames and {len(rows)} rows: nothing to compare")
+        return 2
+    exe = Path(a.exe) if a.exe else native_exe()
+    with tempfile.TemporaryDirectory(prefix="xmen2take_") as td:
+        cmd = [str(exe), str(common.ensure_rom()), "--benchmark", str(h["frames"]), "--input-script", str(take),
+               "--session", str(h["session"]), "--digest", str(Path(td) / "digest.csv"), "--no-render"]
+        if h["scene"] >= 0:
+            cmd += ["--scene", str(h["scene"])]
+        if h["options"]:
+            cmd += ["--options", h["options"]]
+        r = subprocess.run(cmd, env={**os.environ, "SDL_AUDIODRIVER": "dummy"}, capture_output=True, text=True)
+        if r.returncode:
+            print(f"{take.name}: the replay failed ({r.returncode}): {r.stderr.strip()[-600:]}")
+            return 1
+        with open(Path(td) / "digest.csv", newline="") as f:
+            got = dict(line.strip().split(",", 1) for line in f if line[:1].isdigit())
+    for sync, frame, digest in rows:
+        if got.get(str(sync), "").lower() != digest:
+            print(f"{take.name}: DIFFERS at sync point {sync} (frame {frame} of {h['frames']}): recorded {digest}, "
+                  f"replayed {got.get(str(sync), 'nothing')}")
+            return 1
+    print(f"{take.name}: the same game: {len(rows)} rows over {h['frames']} frames equal")
+    return 0
 
 
 def render(a) -> int:
@@ -99,8 +146,11 @@ def main() -> int:
     r.add_argument("--options", default="", help="presentation options to add (e.g. widescreen=16:9)")
     r.add_argument("--frames", type=int, default=0, help="render only this many runner frames")
     r.add_argument("--exe", default="", help="the native runner (default: build/Release/XMen2Native.exe)")
+    c = sub.add_parser("check", help="replay a recording and compare the game with the rows it carries")
+    c.add_argument("take")
+    c.add_argument("--exe", default="", help="the native runner (default: build/Release/XMen2Native.exe)")
     a = ap.parse_args()
-    return render(a)
+    return check(a) if a.cmd == "check" else render(a)
 
 
 if __name__ == "__main__":

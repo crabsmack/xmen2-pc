@@ -362,6 +362,7 @@ extern "C" void plat_sync_row(uint64_t sync, uint64_t frame)
         if (xm_ram_peek8(0xC922)) s_two_player_step_frames++;
     }
     if (s_scan_flip) return;
+    if (capture_recording() && sync % REC_ROW_EVERY == 0 && s_probe_pass != 1) capture_record_row(sync, frame, machine_digest());
     char line[96];
     if (s_digest && s_probe_pass != 1) {
         snprintf(line, sizeof line, "%llu,%016llx\n", (unsigned long long)sync, (unsigned long long)machine_digest());
@@ -566,6 +567,7 @@ extern "C" void plat_after_render(void)
    platform's pads beyond the 68000's two ports, g_pad34) */
 struct PadSpan { uint16_t pad[4]; uint64_t frames; };
 static std::vector<PadSpan> s_script;
+static std::vector<uint64_t> s_script_f10;   /* the frames a recording pressed F10 before (capture.cpp) */
 extern "C" uint16_t g_pad34[2];
 uint16_t g_pad34[2];
 
@@ -575,6 +577,8 @@ static void load_script(const char *path)
     if (!f) { fprintf(stderr, "[native] cannot open the input script %s\n", path); exit(2); }
     char line[512];
     uint16_t cur[4] = { 0, 0, 0, 0 };
+    uint64_t at = 0;
+    s_script_f10.clear();
     while (fgets(line, sizeof line, f)) {
         char *s = line;
         while (*s == ' ' || *s == '\t') s++;
@@ -589,6 +593,11 @@ static void load_script(const char *path)
         unsigned long long n = 0;
         if (!strcmp(op, "WAIT") && sscanf(s, "%15s %llu", op, &n) == 2) {
             s_script.push_back(PadSpan{ { cur[0], cur[1], cur[2], cur[3] }, n });
+            at += n;
+            continue;
+        }
+        if (!strcmp(op, "F10") && k == 1) {
+            s_script_f10.push_back(at + 1);
             continue;
         }
         fprintf(stderr, "[native] input script %s: unsupported line: %s", path, line);
@@ -642,6 +651,7 @@ extern "C" void plat_frame_begin(uint64_t frame)
             host_input(live);
         }
         script_pads(frame, pad);
+        if (std::find(s_script_f10.begin(), s_script_f10.end(), frame) != s_script_f10.end()) options_toggle_widescreen();
     }
     if (s_flip && frame >= s_flip && frame < s_flip + 8) pad[0] ^= GPAD_C;   /* --flip: the latency probe */
     capture_record_pads(frame, pad);   /* --record-inputs */
@@ -1218,7 +1228,7 @@ int main(int argc, char **argv)
     if (const char *t = getenv("XMEN2_HTTP_SELFTEST"); t && *t) return achievements_http_selftest(t);   /* achievements.cpp */
     if (!s_benchmark) {
         /* a double-click's console window: closed (host_sdl.cpp); the log then goes to xmen2.log beside the
-           program, the run before's kept as xmen2.prev.log (diag.cpp; XMEN2_LOG=FILE: always, to FILE) */
+           program (its folder read-only: the user's app-data folder), the run before's kept as xmen2.prev.log (diag.cpp; XMEN2_LOG=FILE: always, to FILE) */
         const char *log = getenv("XMEN2_LOG");
         if (host_detach_lone_console() || (log && *log))
             diag_log_to_file(log && *log ? std::string(log) : options_exe_dir() + "/xmen2.log");
@@ -1262,6 +1272,7 @@ int main(int argc, char **argv)
         options_set_played();   /* full_rate_2p=auto: on (before the log's options line and netplay's seal) */
         if (!host_open("X-Men 2: Clone Wars")) return 3;
         s_interactive = 1;
+        if (!script) capture_record_playtest();   /* a playtest build: the run's inputs, for its replay */
     }
     /* the session machine: asked for, or a played run's, with a seed from the clock (as a console's
        power-on moment varies) */

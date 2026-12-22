@@ -19,7 +19,7 @@ typedef struct XmOptions {
     int start_char;     /* cheat: player 1's character at power-on, 1 + g_P1CharIndex (0: at random) */
     int magneto_flight; /* tweak: Magneto moves left/right at his walking speed while hovering */
     int players;        /* phase 7 R7: players at once, 2 (the original), 3 or 4 */
-    int widescreen_gameplay;   /* R6/R8: with widescreen, objects activate across the wide view and the
+    int widescreen_gameplay;   /* R6/R8 (the option widescreen=16:9-gameplay): with widescreen, objects activate across the wide view and the
                                   camera keeps it inside the level (0: the 16:9 view is presentation only) */
     int music_voices;   /* the music on sound machines of its own (platform/native/sound2.cpp), so no part
                            or effect takes its voices: 1, or 2 (`full`, the default) with each player's part

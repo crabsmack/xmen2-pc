@@ -141,8 +141,10 @@ stepped-gen reference rows are cached by runner hash in `.git/xmen2-cache` (all 
 phase.py runs from the main xmen2disasm checkout (its `build/phase_traces` holds the references and
 caches; a fresh disasm worktree has none) with `XMEN2_RECOMP` = this worktree and `XMEN2_DISASM` /
 `XMEN2_REFS` set (else P9 looks for the corpus beside the worktree); stage lines go to
-`build/phaseN.log`. Its jobs follow the threads (cores less two; `PHASE_JOBS` overrides) and each
-waits until RAM, promised memory and CPU have room (`tools/room.py`), so don't lower `PHASE_JOBS` for memory.
+`build/phaseN.log`. Job counts and runner sizes come from measurements of this machine (`tools/capacity.py`, NOTES
+"Measured capacity"; `uv run tools/capacity.py measure`, ~3 min, once per machine; `PHASE_JOBS` / `XMEN2_JOBS`
+override); each job waits until RAM, promised memory and CPU have room (`tools/room.py`), so don't lower
+`PHASE_JOBS` for memory.
 ```
 uv run tools/gate.py [--files game/c/A.c ...] [--mode native]   # worker batch gate, own build dir: build,
     # pccheck, MPW match (docs/p4_mpw_matched.txt), verify + 6,000-frame TAS trace; fail-fast, one line per step
@@ -212,6 +214,10 @@ the Controls table's Rewind row (`CB_REWIND`, no pad bit), played runs only, in 
 online; not an option. Headless runs record nothing unless `XMEN2_HOTKEYS=STEP:ACTION,...` is set.
 `uv run tools/rewindcheck.py` (~1.5 min) checks it against plain runs, with each section left out;
 `uv run tools/rewindsound.py` (~35 s) checks `[rewind] sound = reversed` sample for sample on the WAV tap.
+Playtest recordings (`capture.cpp`; NOTES "Playtest recordings"): a dev build, or a package made with
+`package --playtest`, records every played run's inputs to `recordings/` beside the program, with a digest row a
+second; a release package doesn't (`XMEN2_RECORD=0/1` decides). `uv run tools/capture.py check TAKE` replays one
+and says whether it is the same game. `uv run tools/recordcheck.py` (~3 min) checks all of it, with controls.
 Online defaults to a join code (room.cpp, joincode.cpp; NOTES "Join codes"): hosting asks the real
 router (UPnP/NAT-PMP) to forward the port, so anything that presses HOST headless sets
 `RNET_HOST_RELAY_NO_ROUTER=1` and `XMEN2_ROOM_BIND=127.0.0.1` (launcher_check does, for every case).
@@ -222,7 +228,7 @@ until clicked. Headless tests that can get there set `XMEN2_NO_MESSAGEBOX=1` (th
 Players 3-4: `platform/native/players.cpp` (their pads, VRAM, HUD and the `mp` counters). Netplay:
 `platform/native/netplay.cpp` on the engine's recomp-net and rbengine; the host's game options are
 sealed into the session, presentation ones (`high_fps`, `music_voices`, the 16:9 view unless
-`widescreen_gameplay=1`) stay each seat's. **A release whose game or recomp-net differs from the last one bumps
+`widescreen=16:9-gameplay`) stay each seat's. **A release whose game or recomp-net differs from the last one bumps
 `NP_VERSION`** (netplay.cpp), so mismatched seats refuse each other instead of desyncing. M6 needs
 the user's `multiplayer-verified:` line in `docs/USER_VERIFIED.md`.
 ```

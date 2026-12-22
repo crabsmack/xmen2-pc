@@ -94,9 +94,11 @@ const std::vector<Shown> &shown_table()
 {
     static const std::vector<Shown> t = {
         {"widescreen", "Picture", "Aspect ratio",
-         "A 16:9 view in the stages; the game plays as in 4:3 (the Cerebro screens stay 4:3). Auto: 16:9 on a display wider "
+         "A 16:9 view in the stages; the game plays as in 4:3 (the Cerebro screens stay 4:3). With wide gameplay, enemies "
+         "also wake and appear across the wide view, and the camera keeps it inside the stage. Auto: 16:9 on a display wider "
          "than 3:2. F10 switches it while playing.",
-         {{"auto", "Auto (follow the display)"}, {"0", "4:3 (original)"}, {"16:9", "16:9"}}, false, "0"},
+         {{"auto", "Auto (follow the display)"}, {"0", "4:3 (original)"}, {"16:9", "16:9"}, {"16:9-gameplay", "16:9 with wide gameplay"}},
+         false, "0"},
         {"high_fps", "Picture", "Frame rate",
          "Frames in between the game's own for a 120/144/165/240 Hz display. Auto: the display's rate when it is over "
          "60 Hz. F9 switches it while playing.",
@@ -137,8 +139,6 @@ const std::vector<Shown> &shown_table()
          "Two or more players at the full 60 frames a second; the original halves it (30) whenever two are in. "
          "Auto: on when playing.",
          {{"0", "Off: 30 with two or more (original)"}, {"1", "On"}}, false, "0"},
-        {"widescreen_gameplay", "Gameplay", "Wide gameplay",
-         "With the 16:9 view: enemies wake and appear across the wide view, and the camera keeps it inside the stage.", {}, true},
         {"magneto_flight", "Gameplay", "Magneto steers while hovering",
          "Magneto moves left and right at his walking speed while hovering (the original: he can only turn).", {}, true},
         {"select_idles", "Gameplay", "Idle animations on the select",
@@ -1606,6 +1606,7 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
     SDL_DisplayMode dm;
     if (SDL_GetDesktopDisplayMode(0, &dm) == 0) { g_disp_w = dm.w; g_disp_h = dm.h; g_disp_hz = dm.refresh_rate; }
+    if (g_disp_w > 0 && g_disp_h > 0) options_settle_old_gameplay(g_disp_w * 2 > g_disp_h * 3);
     float ddpi = 0;
 #ifdef _WIN32
     if (prev_ctx && SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 && ddpi > 0) g_s = ddpi / 96.0f;

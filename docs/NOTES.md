@@ -1266,6 +1266,11 @@ Criteria, rulings and the measurement contract: xmen2disasm `docs/phases/P6-enha
 
 The user's ruling (xmen2disasm P6-enhance.md R8): `widescreen=16:9` alone changes only the picture,
 and is the default; `widescreen_gameplay=1` is R6's mode as above.
+(2026-12-22: that mode is the value `widescreen=16:9-gameplay`, not an option of its own, since it never
+meant anything without the 16:9 view. The old key still works wherever options are read, in either order,
+and with `widescreen=auto` it is settled when the display is known: options.cpp `take_old_gameplay`,
+`options_settle_old_gameplay`; `recordcheck.py settings` tries 9 combinations. NP_VERSION 9: the sealed
+text changed. The notes below keep the old name.)
 - **What the game sees** (`platform/native/widescreen.cpp`, `xmen2_options.h`): `plat_ws_act()`
   (ACT_L/ACT_R, and now CAM_LO/CAM_HI too) is the margin only with `widescreen_gameplay`, else 0,
   so activation windows and camera limits are the original's. `plat_ws_left()`/`plat_ws_right()`
@@ -3473,6 +3478,48 @@ written is a model of the chip.
   test's setup and not what a player sees. Open: whether players' logs show it (the "wait over"
   numbers now say), and if they do, pacing on a high-resolution waitable timer
   (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`), which that rule doesn't touch.
+
+- **Where the log goes when that folder can't be written (2026-12-22):** `%LOCALAPPDATA%\xmen2-pc`, on Linux
+  `$XDG_STATE_HOME/xmen2-pc` or `~/.local/state/xmen2-pc` (options.cpp `options_user_dir`). `recordcheck.py
+  log` runs a program from a folder it can't write to.
+
+## Playtest recordings (2026-12-22)
+
+A sighting in a playtest should replay. A playtest build records every played run's inputs by itself; a public
+package never does.
+- **Which builds:** no build.txt beside the program (a dev build), or playtest.txt beside it (`xmen2check.py
+  package --playtest`, zip `xmen2-playtest-<platform>.zip`). `XMEN2_RECORD=0/1` decides it for any build.
+- **The file:** `recordings/xmen2-<UTC>.input` beside the program, or in the log's fallback folder; the newest
+  20 are kept. It is `--record-inputs`' format, plus `# row SYNC FRAME DIGEST` for every 60th sync point and
+  `F10` lines where the key changed a `16:9-gameplay` game (there the view is part of the game). It is written
+  once a minute through a second file and a rename, by the crash note, and at exit, so a kill loses at most a
+  minute. Online it holds only the frames no rollback can change.
+- **`uv run tools/capture.py check TAKE [--exe EXE]`** replays one and compares its rows: exit 0 the same
+  game, 1 DIFFERS (with the first differing sync point), 2 nothing to compare. Use the commit in the log's
+  build line.
+- **`uv run tools/recordcheck.py OUT`**, 12 cases: the TAS, saves and rewinds, F10, two seats over a bad link
+  (both seats' files byte-equal), dev / release / playtest / switched off, the log's fallback, the option's old
+  name. Controls: a changed pad and a removed F10 line must both read as DIFFERS. (F10 changes nothing in the
+  TAS's first 9,000 frames, so that case plays the two-player run, where the removed line shows at sync 3060.)
+
+## Measured capacity (2026-12-22)
+
+How much runs at once came from fixed numbers: the threads less two, 24, 20, 8, and "3 GB free". Now
+`tools/capacity.py` measures it, once per machine, and every pool here and phase.py read it.
+- **Jobs:** `capacity.py measure` plays the TAS's first 6,000 frames natively on 1/4, 1/2, 3/4 and all of the
+  threads. On the 16-core, 32-thread development machine: 8 at once 3,918 frames/s, 16 6,464, **24 7,461**, 32
+  6,493. The old 30 was past the best. The smallest count within 3% of the best is kept; a machine that
+  measured nothing uses its threads less two, and says it is a guess.
+- **Memory:** each runner's peak working set is read as it ends and kept by kind. A kind's largest recent peak
+  x 1.25 is the size its jobs ask `tools/room.py` for, which decides when one starts (RAM, promised memory and
+  CPU, less what is left to whoever is at the machine).
+- **Builds:** `xmen2check.py build` ran its five projects side by side, a compiler per thread in each. With other
+  programs holding most of the memory (15 GB of commit left) that failed twice, as C1356 "unable to find
+  mspdbcore.dll" and then C1060 "out of heap space". One project's 33 compilers peak at 7.7 GB of commit, so the
+  projects at once now follow the free commit (one, then; five with 60 GB free).
+- The same file keeps `phase.py timing`'s baseline. A number is used only on the CPU it was measured on.
+- What stays a count: the sessions of phase 7 (8 at once, measured 2026-10-26, and at most what the machine's
+  slots hold), and bench.py, which measures at a stated count.
 
 ## Drawing slower than the game (GitHub issue #7, 2026-12-22)
 

@@ -28,6 +28,7 @@ WHY = {"1": "no_owner", "2": "new", "3": "size", "4": "snap"}
 
 def run(a: argparse.Namespace) -> None:
     sys.path.insert(0, str(ROOT / "tools"))
+    import capacity  # noqa: E402
     import harness  # noqa: E402  (the corpus's place: --refs, $XMEN2_REFS)
     refs = harness.refs_dir(a.refs)
     runs = a.runs.split(",") if a.runs else ["tas"] + sorted(p.stem for p in refs.glob("scenario-*.input"))
@@ -48,7 +49,7 @@ def run(a: argparse.Namespace) -> None:
             pres = {}
         return f"{name}: exit {r.returncode} {json.dumps(pres)}"
 
-    with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+    with concurrent.futures.ThreadPoolExecutor(a.jobs or capacity.jobs()[0]) as ex:
         for line in ex.map(one, runs):
             print(line, flush=True)
 
@@ -108,7 +109,7 @@ def main() -> None:
     r = sub.add_parser("run")
     r.add_argument("out")
     r.add_argument("--runs", default="")
-    r.add_argument("--jobs", type=int, default=8)
+    r.add_argument("--jobs", type=int, default=0, help="default: this machine's measured number (tools/capacity.py)")
     r.add_argument("--options", default="high_fps=144")
     r.add_argument("--refs", default="")
     s = sub.add_parser("summary")

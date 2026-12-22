@@ -6,7 +6,8 @@
 #include <stdint.h>
 #include <string>
 
-bool diag_log_to_file(const std::string &path);   /* stderr to PATH from here on (the last one's kept as .prev) */
+bool diag_log_to_file(const std::string &path);   /* stderr to PATH from here on (the last one's kept as .prev),
+                                                     or to the user's app-data folder when PATH can't be written */
 void diag_open(void *sdl_window, void *sdl_renderer, int audio_ok);   /* host_open: the header lines */
 bool diag_active(void);
 void diag_event(const char *fmt, ...);        /* "[event] T s, frame F: ..." (capped) */

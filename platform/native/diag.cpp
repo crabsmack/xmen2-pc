@@ -350,6 +350,7 @@ void crash_note(void)
 {
     fprintf(stderr, "[crash] played %.1f s, frame %llu, screen %s, late frames %llu, events %llu\n", secs(now()),
             (unsigned long long)s_frame, s_screen.c_str(), (unsigned long long)s_tot.late, (unsigned long long)s_events);
+    capture_record_save();   /* a playtest build's inputs up to here */
 }
 
 }  // namespace
@@ -360,9 +361,10 @@ std::string diag_os(void) { return os_name(); }
 
 /* A start with nowhere for the log to go (a double-click: its console let go; a file manager's start on
    Linux) writes it to a file instead, so a player can attach it to a report: xmen2.log beside the
-   program, the run before's renamed xmen2.prev.log (a crash's log survives the next start). stderr is
-   unbuffered, so a crash's last lines are in the file. */
-bool diag_log_to_file(const std::string &path)
+   program, the run before's renamed xmen2.prev.log (a crash's log survives the next start). A program
+   folder that can't be written (Program Files, a read-only share): the user's app-data folder, the same
+   names. stderr is unbuffered, so a crash's last lines are in the file. */
+static bool log_to(const std::string &path, const char *where)
 {
     std::string prev = path;
     size_t dot = prev.find_last_of('.'), sep = prev.find_last_of("/\\");
@@ -370,12 +372,24 @@ bool diag_log_to_file(const std::string &path)
     else prev += ".prev";
     remove(prev.c_str());
     rename(path.c_str(), prev.c_str());
+    FILE *f = fopen(path.c_str(), "w");   /* asked first: a freopen that fails leaves no stderr at all */
+    if (!f) return false;
+    fclose(f);
     if (!freopen(path.c_str(), "w", stderr)) return false;
     setvbuf(stderr, nullptr, _IONBF, 0);
     size_t s = path.find_last_of("/\\");
-    fprintf(stderr, "[diag] log file %s (the run before's: %s)\n", path.substr(s == std::string::npos ? 0 : s + 1).c_str(),
-            prev.substr(s == std::string::npos ? 0 : s + 1).c_str());
+    fprintf(stderr, "[diag] log file %s (the run before's: %s)%s\n", path.substr(s == std::string::npos ? 0 : s + 1).c_str(),
+            prev.substr(s == std::string::npos ? 0 : s + 1).c_str(), where);
     return true;
+}
+
+bool diag_log_to_file(const std::string &path)
+{
+    if (log_to(path, "")) return true;
+    std::string d = options_user_dir();
+    size_t s = path.find_last_of("/\\");
+    return !d.empty() && log_to(d + "/" + path.substr(s == std::string::npos ? 0 : s + 1),
+                                " in the user's app-data folder (xmen2-pc): the program's can't be written");
 }
 
 void diag_open(void *sdl_window, void *sdl_renderer, int audio_ok)

@@ -36,6 +36,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capacity  # noqa: E402
 import common  # noqa: E402
 
 BUILD = common.BUILD
@@ -149,7 +150,8 @@ def cmd_build(a) -> dict:
         sys.exit(f"export_table.py failed: {(r.stdout + r.stderr).strip()[-400:]}")
     configure()
     rc = cmake("--build", str(BUILD), "--config", "Release", "--target", "XMen2Recomp", "XMen2Stepped",
-               "XMen2SteppedGen", "XMen2Verify", "XMen2Native", "--parallel", logfile=BUILD / "build.log")
+               "XMen2SteppedGen", "XMen2Verify", "XMen2Native", "--parallel", str(capacity.projects(5)),
+               logfile=BUILD / "build.log")
     exes = {"exe": exe_path(), "stepped_exe": exe_path(STEPPED_EXE), "stepped_gen_exe": exe_path(STEPPED_GEN_EXE),
             "verify_exe": exe_path(VERIFY_EXE), "native_exe": exe_path(NATIVE_EXE)}
     res = {**{k: str(v) for k, v in exes.items()}, "config": "Release",
@@ -501,8 +503,8 @@ def cmd_trace(a) -> dict:
                "--input-script", str(script), "--fresh-evidence"]
     log(f"trace {a.run} ({a.mode}{', sync' if a.sync else ''}): {frames} frames")
     with open(out / "runner.log", "w", encoding="utf-8", errors="replace") as lf:
-        r = subprocess.run(cmd, cwd=run_dir, env=env, stdout=subprocess.PIPE, stderr=lf, text=True,
-                           errors="replace", timeout=a.timeout)
+        r = capacity.run(f"trace-{a.mode}", cmd, cwd=run_dir, env=env, stdout=subprocess.PIPE, stderr=lf, text=True,
+                         errors="replace", timeout=a.timeout)
     (out / "runner.stdout").write_text(r.stdout, encoding="utf-8")
     stderr = (out / "runner.log").read_text(errors="replace")
     bench = re.search(r"GENESISRECOMP_BENCHMARK (\{.*\})", r.stdout)
@@ -598,7 +600,7 @@ def cmd_trace_group(a) -> dict:
     import time
     if a.mode != "native":
         sys.exit("trace-group: --mode native only (the runner with --branch-plan)")
-    a.jobs = a.jobs or max(1, (os.cpu_count() or 2) - 2)
+    a.jobs = a.jobs or capacity.jobs()[0]
     common.ensure_rom()
     src = exe_path(NATIVE_EXE)
     if not src.is_file():
@@ -658,7 +660,7 @@ def cmd_trace_group(a) -> dict:
     else:
         units = state_units(branches, own, plain, carrier_script)
     states = StateFiles(work / "states") if any(u.get("states") for u in units) else None
-    gate = common.MemGate()
+    gate = common.MemGate(capacity.need("group")[0])
     results: dict[str, dict] = {}
     done: list[tuple] = []   # each process's outputs: read when every process has ended (a state's file copies)
 
@@ -710,8 +712,8 @@ def cmd_trace_group(a) -> dict:
         t_start = time.time()
         with open(d / "runner.log", "w", encoding="utf-8", errors="replace") as lf:
             try:
-                r = subprocess.run(cmd, cwd=run_dir, env=env, stdout=subprocess.PIPE, stderr=lf, text=True,
-                                   errors="replace", timeout=a.timeout)
+                r = capacity.run("group", cmd, cwd=run_dir, env=env, stdout=subprocess.PIPE, stderr=lf, text=True,
+                                 errors="replace", timeout=a.timeout)
                 code, stdout = r.returncode, r.stdout
             except subprocess.TimeoutExpired:
                 code, stdout = -1, ""
@@ -1189,6 +1191,7 @@ def cmd_verify(a) -> dict:
     import time
     out = Path(a.out).resolve() if a.out else BUILD / "verify"
     out.mkdir(parents=True, exist_ok=True)
+    a.jobs = a.jobs or capacity.jobs()[0]
     tas = Path(a.inputs) / "tas.input"
     units = verify_units(inputs, None if a.no_branch or not tas.is_file() else tas, a.frames, a.jobs,
                          states=not a.in_process)
@@ -1310,6 +1313,8 @@ def cmd_verify(a) -> dict:
         if timed_out:
             err = fail(name, f"verify {name} ({', '.join(runs)}): timed out after {a.timeout} s; see {logf}")
             return [(runs[0], None, err, secs)] + [(r, None, None, secs) for r in runs[1:]]
+        if p.returncode == 0:
+            capacity.record("verify", capacity.peak_gb(p))
         if p.returncode != 0:
             data = json.loads(res.read_text()) if res.exists() else {}
             why = data.get("stopped_early")
@@ -1342,7 +1347,7 @@ def cmd_verify(a) -> dict:
     # the longest processes start first, so the last ones to finish are short; the merge stays
     # in run order
     order = units if states else sorted(units, key=lambda u: -u["cost"])   # state_units: already in order
-    gate = common.MemGate()
+    gate = common.MemGate(capacity.need("verify")[0])
 
     def gated(u: dict) -> list[tuple]:
         if "load" in u and not states.wait(u["load"], stop):   # a branch: its state first, outside the gate
@@ -1565,6 +1570,8 @@ The picture, by default as your display allows (auto); widescreen=0,high_fps=0 f
     widescreen=16:9     a 16:9 view in the stages (the Cerebro screens stay 4:3); the game
                         plays as in 4:3, so enemies still appear at the old screen edge.
                         auto: 16:9 on a display wider than 3:2, else 4:3
+    widescreen=16:9-gameplay  the same view, and enemies wake and appear across it, and the
+                        camera keeps it inside the stage (changes the game)
     shader_preset=PATH  the picture through a RetroArch shader preset (a .slangp file). None
                         come with the game; choose one in the launcher (Options, Shader
                         preset, Browse...). libretro's slang-shaders
@@ -1581,8 +1588,6 @@ The picture, by default as your display allows (auto); widescreen=0,high_fps=0 f
 Two or more players at the full 60 frames a second by default (auto); full_rate_2p=0 for
 the original's half rate (30 whenever two or more are in).
 Enhancements, each off unless you turn it on:
-    widescreen_gameplay=1  with widescreen: enemies wake and appear across the wide view, and
-                        the camera keeps the wide view inside the stage (changes the game)
     players=4          three or four players (players=3 or 4; the original: 2): players 3
                         and 4 join and choose at the player select as player 2 does, have
                         their own panels, and the camera keeps everyone in view; their
@@ -1637,9 +1642,9 @@ screen), F8 the shader preset, F4 the scaling.  {exe} --options --json lists the
 
 Online (rollback netplay, two to four players, each on their own machine with their own
 cartridge file). The host (seat 0) chooses the options that change the game (players,
-widescreen_gameplay, full_rate_2p, the cheats and tweaks) and every seat plays with them;
+widescreen=16:9-gameplay, full_rate_2p, the cheats and tweaks) and every seat plays with them;
 high_fps, shader_preset, scaling, music_voices, sample_retime, sample_smooth, fm_chip and the 16:9 view are each
-seat's own (F9 and F10 work), except that with the host's widescreen_gameplay=1 the view is the
+seat's own (F9 and F10 work), except that with the host's widescreen=16:9-gameplay the view is the
 host's too.
 There is no lobby: one player hosts, the others connect to the host. Everyone needs the same
 release. The launcher's Online page does it with a join code: the host presses Get a code (the
@@ -1671,7 +1676,8 @@ shared game, the same file on every seat). It is small, it holds no picture or s
 can replay it exactly, so a session can be turned into video afterwards.
 
 Reporting a problem: started from this folder (a double-click), the game writes its log to
-xmen2.log here, and the run before's to xmen2.prev.log. Attach the one of the run that went wrong
+xmen2.log here, and the run before's to xmen2.prev.log (in {userdir} when this folder
+can't be written). Attach the one of the run that went wrong
 (after a crash, xmen2.prev.log once the game is started again) to a report at
 https://github.com/crabsmack/xmen2-pc/issues. It says which build, the PC's system, graphics card
 and displays, the options, and what happened when (screens, slow frames, sound), and nothing
@@ -1679,6 +1685,30 @@ personal: no names or paths.
 
 Licenses of the parts it is built from: LICENSES/.
 """
+
+
+
+# where the port writes when its own folder can't be written (options.cpp options_user_dir)
+USER_DIR = {"windows": "%LOCALAPPDATA%\\xmen2-pc", "linux": "~/.local/state/xmen2-pc"}
+
+PLAYTEST_NOTE = """This is a playtest build, not a release: it records your controller inputs (no picture, sound or
+names) of every game you play to the recordings folder here, the newest 20, so anything you see can
+be replayed exactly. Send the newest file with a report. XMEN2_RECORD=0 turns it off.
+
+"""
+
+
+def package_readme(stage: Path, os_name: str, playtest: bool, more: str = "") -> None:
+    """README.txt; a playtest package (--playtest) also gets playtest.txt, which the runner reads: it records
+    every played run (capture.cpp capture_record_playtest). A release package never has it (cmd_package checks)."""
+    exe = "XMen2.exe" if os_name == "windows" else "./xmen2"
+    text = PACKAGE_README.format(exe=exe, userdir=USER_DIR[os_name])
+    if os_name == "linux":
+        text = text.replace("path\\to\\xmen2.bin", "path/to/xmen2.bin")
+    nl = "\r\n" if os_name == "windows" else "\n"
+    (stage / "README.txt").write_text((PLAYTEST_NOTE if playtest else "") + text + more, encoding="utf-8", newline=nl)
+    if playtest:
+        (stage / "playtest.txt").write_text("a playtest build: records inputs to recordings/\n", encoding="utf-8", newline=nl)
 
 
 def cmd_native_build(a) -> dict:
@@ -1857,7 +1887,8 @@ def package_linux(a) -> dict:
     common.ensure_rom()
     wsl = wsl_run
     bdir = linux_native_build()
-    stage = BUILD / "package" / "xmen2-native-linux"
+    name = "xmen2-playtest-linux" if a.playtest else "xmen2-native-linux"
+    stage = BUILD / "package" / name
     if stage.exists():
         shutil.rmtree(stage)
     (stage / "LICENSES").mkdir(parents=True)
@@ -1871,10 +1902,9 @@ def package_linux(a) -> dict:
         sys.exit(f"no librashader.so in the Linux build ({bdir}; tools/librashader_linux.py builds it): "
                  f"{c.stderr.strip()[-300:]}")
     glibc = glibc_floor(stage, ["xmen2", "librashader.so"])
-    readme = PACKAGE_README.format(exe="./xmen2").replace("path\\to\\xmen2.bin", "path/to/xmen2.bin")
-    readme += (f"\nLinux: needs glibc {glibc['glibc_floor'] or LINUX_GLIBC_MAX} or newer (Ubuntu 24.04, Debian 13 "
+    readme = (f"\nLinux: needs glibc {glibc['glibc_floor'] or LINUX_GLIBC_MAX} or newer (Ubuntu 24.04, Debian 13 "
                "and later) and SDL2 (Debian/Ubuntu: sudo apt install libsdl2-2.0-0).\n")
-    (stage / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
+    package_readme(stage, "linux", a.playtest, readme)
     package_recomplauncher(stage)
     package_build_txt(stage)
     package_licenses(stage / "LICENSES", sdl=False)
@@ -1884,7 +1914,7 @@ def package_linux(a) -> dict:
     if c.returncode:
         sys.exit(f"libjuice's license (MPL-2.0) is not in the Linux build tree: {c.stderr.strip()[-300:]}")
     files = sorted(p for p in stage.rglob("*") if p.is_file())
-    zpath = BUILD / "package" / "xmen2-native-linux.zip"
+    zpath = BUILD / "package" / f"{name}.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for p in files:
             info = zipfile.ZipInfo(p.relative_to(stage).as_posix())
@@ -1926,10 +1956,11 @@ def package_linux(a) -> dict:
     opts = next((json.loads(l) for l in reversed(o.stdout.splitlines()) if l.startswith("{")), None)
     n = wsl(f"{x} --netplay --json", timeout=120)
     netplay = next((json.loads(l) for l in reversed(n.stdout.splitlines()) if l.startswith("{")), None)
+    marked = any(p.name == "playtest.txt" for p in files)   # only a playtest build records by itself
     ok = (nwin == 0 and smoke["rom"]["exit"] == 0 and smoke["rom"]["benchmark"] and smoke["wrong_rom"]["exit"] == 2
           and smoke["wrong_rom"]["refused"] and t.returncode == 0 and sync.is_file() and glibc["ok"]
-          and zip_modes["ok"])
-    return {"ok": ok, "platform": "linux", "zip": str(zpath), "zip_modes": zip_modes, **{k: glibc[k] for k in
+          and zip_modes["ok"] and marked == a.playtest)
+    return {"ok": ok, "platform": "linux", "playtest": a.playtest, "zip": str(zpath), "zip_modes": zip_modes, **{k: glibc[k] for k in
             ("glibc", "glibc_floor", "glibc_max", "build_glibc", "distro")},
             "files": [p.relative_to(stage).as_posix() for p in files], "rom_windows": nwin,
             "rom_window_hits": {k: v for k, v in windows.items() if v}, "smoke": smoke,
@@ -2098,6 +2129,8 @@ def cmd_netplay(a) -> dict:
             p.kill()   # this process only (by its handle)
             p.wait()
         lf.close()
+        if p.returncode == 0 and i not in linux:   # (a WSL seat's memory is the VM's)
+            capacity.record("netplay", capacity.peak_gb(p))
         j = {}
         if (d / "seat.json").is_file():
             j = json.loads((d / "seat.json").read_text())
@@ -2173,7 +2206,8 @@ def cmd_package(a) -> dict:
         sys.exit(f"the build failed, see {b['log']}")
     if not exe.is_file():
         sys.exit(f"no native runner at {exe}")
-    stage = BUILD / "package" / "xmen2-native-windows"
+    name = "xmen2-playtest-windows" if a.playtest else "xmen2-native-windows"
+    stage = BUILD / "package" / name
     if stage.exists():
         shutil.rmtree(stage)
     (stage / "LICENSES").mkdir(parents=True)
@@ -2184,7 +2218,7 @@ def cmd_package(a) -> dict:
     if not (exe.parent / "librashader.dll").is_file():
         sys.exit(f"no librashader.dll beside {exe} (native.cmake fetches it; offline at configure time?)")
     shutil.copy2(exe.parent / "librashader.dll", stage / "librashader.dll")
-    (stage / "README.txt").write_text(PACKAGE_README.format(exe="XMen2.exe"), encoding="utf-8", newline="\r\n")
+    package_readme(stage, "windows", a.playtest)
     package_recomplauncher(stage)
     package_build_txt(stage)
     package_licenses(stage / "LICENSES", sdl=True)
@@ -2195,7 +2229,7 @@ def cmd_package(a) -> dict:
         sys.exit(f"libjuice's license (MPL-2.0) is not in the build tree ({juice})")
     shutil.copy2(juice, stage / "LICENSES" / "libjuice-LICENSE.txt")
     files = sorted(p for p in stage.rglob("*") if p.is_file())
-    zpath = BUILD / "package" / "xmen2-native-windows.zip"
+    zpath = BUILD / "package" / f"{name}.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for p in files:
             z.write(p, p.relative_to(stage).as_posix())
@@ -2219,9 +2253,10 @@ def cmd_package(a) -> dict:
         r = subprocess.run([str(run), str(bad), "--benchmark", "60"], capture_output=True, text=True,
                            timeout=600, cwd=td, env=env)
         smoke["wrong_rom"] = {"exit": r.returncode, "refused": "SHA-1" in r.stderr}
+    marked = any(p.name == "playtest.txt" for p in files)   # only a playtest build records by itself
     ok = (nwin == 0 and smoke["rom"]["exit"] == 0 and smoke["rom"]["benchmark"]
-          and smoke["wrong_rom"]["exit"] == 2 and smoke["wrong_rom"]["refused"])
-    return {"ok": ok, "platform": "windows", "zip": str(zpath),
+          and smoke["wrong_rom"]["exit"] == 2 and smoke["wrong_rom"]["refused"] and marked == a.playtest)
+    return {"ok": ok, "platform": "windows", "playtest": a.playtest, "zip": str(zpath),
             "files": [p.relative_to(stage).as_posix() for p in files], "rom_windows": nwin,
             "rom_window_hits": {k: v for k, v in windows.items() if v}, "smoke": smoke,
             "options": runner_options([str(stage / "XMen2.exe")]),
@@ -2240,9 +2275,9 @@ def main() -> int:
     p.add_argument("--functions", default="", help="only these (comma-separated addresses)")
     p.add_argument("--runs", default="", help="dev: only these runs (comma-separated)")
     p.add_argument("--frames", type=int, default=0, help="dev: only the first N frames of each run")
-    p.add_argument("--jobs", type=int, default=24,
-                   help="runner processes at once (each on its own runner copy; ~0.2 GB and a core each); a "
-                        "process starts when the machine has room for it (tools/room.py)")
+    p.add_argument("--jobs", type=int, default=0,
+                   help="runner processes at once (each on its own runner copy); default: this machine's measured "
+                        "number (tools/capacity.py), each started when the machine has room (tools/room.py)")
     p.add_argument("--timeout", type=int, default=7200)
     p.add_argument("--out", default="", help="output directory (default build/verify)")
     p.add_argument("--keep-going", action="store_true", help="play every run even after one failed")
@@ -2313,7 +2348,7 @@ def main() -> int:
     p.add_argument("--runs", required=True, help='JSON list of {"run", "input", "replay", "out"}')
     p.add_argument("--tas-input", default="", help="the TAS's .input, when its run is not in --runs")
     p.add_argument("--tas-replay", default="", help="the TAS's D1 trace dir, when its run is not in --runs")
-    p.add_argument("--jobs", type=int, default=0, help="processes at once (default: the cores less two)")
+    p.add_argument("--jobs", type=int, default=0, help="processes at once (default: this machine's measured number, tools/capacity.py)")
     p.add_argument("--no-branch", action="store_true", help="every run from power-on (the control)")
     p.add_argument("--in-process", action="store_true",
                    help="branches inside TAS processes (--branch-plan), not from the TAS run's state files (the control)")
@@ -2353,6 +2388,9 @@ def main() -> int:
     p = sub.add_parser("package")
     p.add_argument("--json", action="store_true")
     p.add_argument("--platform", default="windows", choices=["windows", "linux"])
+    p.add_argument("--playtest", action="store_true",
+                   help="a playtest build: xmen2-playtest-<platform>.zip, which records every played run's inputs "
+                        "(recordings/); never for a release")
     p = sub.add_parser("native-build")
     p.add_argument("--json", action="store_true")
     p.add_argument("--wsl", action="store_true", help="the Linux build in this machine's WSL")

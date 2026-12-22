@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capacity  # noqa: E402
 import common  # noqa: E402
 
 COLS = ("ram_crc32", "vram_crc32", "cram_crc32", "vsram_crc32")
@@ -74,7 +75,7 @@ def main() -> int:
     ap.add_argument("--fb", action="store_true", help="trace with --fb (sync.csv + fb_fnv1a64)")
     ap.add_argument("--render", action="store_true",
                     help="trace with --render (the sync points render their frame without --fb: the control)")
-    ap.add_argument("--jobs", type=int, default=20)
+    ap.add_argument("--jobs", type=int, default=capacity.jobs()[0], help="default: this machine's measured number")
     ap.add_argument("--runs", default="", help="only these (comma-separated)")
     ap.add_argument("--keep-runner", action="store_true")
     ap.add_argument("--env", action="append", default=[], help="NAME=VALUE for the runner (e.g. a self-test)")
@@ -100,7 +101,7 @@ def main() -> int:
         env[k] = v
     size = {r: sum(1 for _ in open(refs / f"{r}-recomp-sync" / "sync.csv", "rb", buffering=common.READ_BUF)) for r in runs}
 
-    gate = common.MemGate()
+    gate = common.MemGate(capacity.need("trace")[0])
 
     def one(r: str) -> tuple[str, dict]:
         with gate:
