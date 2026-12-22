@@ -24,8 +24,10 @@ for the first YIELD_S of that wait. An auto job never starts while the user is b
 
 A build takes no slot, so it asks here instead: `with hold("build"):` or `room.py run --kind build -- ninja`. It lasts
 minutes, not hours, so while someone is at the machine it keeps the small job's reserve whatever its size (not beside a
-game), and its processes' peak is measured, so the next one asks for what it takes. Measured 2026-12-22: a full build of
-a 420-file C/C++ port, 2.0 GB of commit (2.6 GB of RAM); 668 files of a game's own compiler, 0.4 GB.
+game), and its processes' peak is measured, so the next one asks for what it takes. It grows slowly: until it ends, what
+it asked for and hasn't taken yet stays held back from others. Measured 2026-12-22, in commit: a full build of a 420-file
+C/C++ port 2.0 GB; 668 files of a game's own compiler 0.4; two games' generated C with MSVC 7.6 and 7.8. So a build
+nobody has measured asks for 8: with a 2.5 GB guess, free commit fell to 0.4 GB that night.
 may_start(gb) answers without waiting or reserving anything (a scheduler's question; `room.py may-start`, exit 0 or 1).
 
 Sizes are measured: record(kind, ram, commit) after a run, size(kind, n) before the next (p90 of the last runs x 1.25 +
@@ -42,7 +44,7 @@ minute, why, and how long), which `status` sums up. DKIT_ROOM=0 turns the check 
 
     python room.py status      the readings, the reserve that applies, who waits, the waits of the last 14 days
     python room.py may-start --gb 2 [--class auto] [--json]     exit 0: a job of that size may start now; 1: not now, and why
-    python room.py run [--kind build] [--gb 2.5] [--class C] -- COMMAND     wait for room, run it, learn its size
+    python room.py run [--kind build] [--gb 8] [--class C] -- COMMAND     wait for room, run it, learn its size
     python room.py review [--done "what was decided"]     is it holding back too much; --done starts the next period
     python room.py --selftest  the rule on planted readings
 
@@ -70,9 +72,10 @@ YIELD_S, WAITER_FRESH_S = 1800.0, 30.0
 CLAIM_S, BUILD_CLAIM_S = 15.0, 45.0   # a just-started job's size is held back this long: it hasn't taken it yet. Measured
 #                                       2026-12-22: 12 game runs had 90 % of theirs 1.5-3.7 s after starting; a build grows
 COMMIT_PER_RAM = 2.2            # a game run; compilers use what they promise (BUILD_COMMIT_PER_RAM)
-BUILD_GB, BUILD_COMMIT_PER_RAM, BUILD_RUNS = 2.5, 1.0, 5
+BUILD_GB, BUILD_COMMIT_PER_RAM, BUILD_RUNS = 8.0, 1.0, 3
 MARGIN, PAD_GB, KEEP_RUNS, KEEP_DAYS = 1.25, 0.25, 20, 30
 AWAY_IDLE_S = 15 * 60
+FOLLOW_S = 3.0
 SAMPLE_S, REVIEW_DAYS, IDLE_HOURS, IDLE_CPU = 60.0, 14, 4.0, 0.5
 GAME_COVERS_GPU, GAME_GPU, GAME_FRESH_S = 10.0, 25.0, 20.0
 _game_lock = threading.Lock()
@@ -586,6 +589,7 @@ class hold:
                  measure: bool = True):
         self.kind, self.gb, self.log, self.cls, self.poll_s = kind, gb, log, cls, poll_s
         self.req, self.nested, self.measure, self.job = None, False, measure, None
+        self.stop = self.thread = None
 
     @staticmethod
     def env() -> dict:
@@ -620,30 +624,59 @@ class hold:
         _tls.held = True
         if self.measure and _measuring.acquire(blocking=False):
             self.job = _Job(None)
+            self.follow(self.job)
         return self
+
+    def follow(self, job: "_Job") -> None:
+        """While the build runs, hold back what it asked for and hasn't taken yet (a thread of this process)."""
+        if self.req is None or job.h is None:
+            return
+        stop = self.stop = threading.Event()
+
+        def loop():
+            while not stop.wait(FOLLOW_S):
+                used = job.commit_now()
+                if used is None:
+                    return
+                self.req.taken(used)
+        self.thread = threading.Thread(target=loop, daemon=True, name="room-claim")
+        self.thread.start()
+
+    def unfollow(self) -> None:
+        if self.stop is not None:
+            self.stop.set()
+            self.thread.join(5)
+            self.stop = None
 
     def __exit__(self, *exc) -> None:
         if self.nested:
             return
         _tls.held = False
-        if self.req is not None:
-            self.req.done()
         self.learn(ok=not exc or exc[0] is None)
 
     def learn(self, ok: bool = True) -> None:
-        """The block's peak becomes the kind's size (a failed build's does not: it stopped early)."""
+        """The block is over: nothing is held back for it, and its peak becomes the kind's size."""
+        self.unfollow()
+        if self.req is not None:
+            self.req.done()
         job, self.job = self.job, None
         if job is None:
             return
         peak = job.peak_commit()
         _measuring.release()
-        if ok and peak:
-            record(self.kind, peak / BUILD_COMMIT_PER_RAM, peak)
+        _record_build(self.kind, peak, ok)
+
+
+def _record_build(kind: str, peak: float | None, ok: bool) -> None:
+    """A build's peak. A failed one stopped early, so it counts only when it is the largest yet: it may have failed for
+    lack of memory."""
+    if peak and (ok or peak > max((r[2] or 0 for r in (_read(room_dir() / "peaks.json") or {}).get(kind) or []), default=0)):
+        record(kind, peak / BUILD_COMMIT_PER_RAM, peak)
 
 
 def wait(kind: str = "build", gb: float = BUILD_GB, log=None, cls: str | None = None) -> float:
-    """Wait for room and return the seconds waited, for a caller with no block to wrap: the claim lapses by itself, and
-    the size is read when this process ends."""
+    """Wait for room and return the seconds waited, for a caller with no block to wrap: the claim and the measured size
+    are this process's, until it ends."""
     t0 = time.monotonic()
     h = hold(kind, gb, log, cls)
     h.__enter__()
@@ -686,6 +719,15 @@ class _Job:
         except (OSError, AttributeError, TypeError, ValueError):
             pass
 
+    def commit_now(self) -> float | None:
+        """GB in use by the tree at this moment."""
+        h = self.h
+        if not h:
+            return None
+        import ctypes
+        b = ctypes.create_string_buffer(16)            # JOBOBJECT_MEMORY_USAGE_INFORMATION: now, peak
+        return int.from_bytes(b.raw[:8], "little") / GB if self.k.QueryInformationJobObject(h, 28, b, 16, None) else None
+
     def peak_commit(self) -> float | None:
         """GB, and closes the job."""
         if not self.h:
@@ -712,10 +754,13 @@ def run(cmd: list[str], kind: str = "build", gb: float = BUILD_GB, cls: str | No
     with hold(kind, gb, log, cls, measure=False) as h:
         p = _popen(cmd, {**os.environ, **env_cls})
         job = _Job(p)
+        if not h.nested:
+            h.follow(job)
         rc = p.wait()
+        h.unfollow()
         peak = job.peak_commit()
-        if rc == 0 and peak and not h.nested:
-            record(kind, peak / BUILD_COMMIT_PER_RAM, peak)
+        if not h.nested:
+            _record_build(kind, peak, rc == 0)
         return rc
 
 
@@ -761,12 +806,25 @@ class Ask:
         self.why = "" if ok else why.split(" ", 2)[0] + " " + why.split(" ", 2)[1]
         return ok, f"{why} ({st})"
 
-    def done(self) -> None:
-        """The admitted job is over: what it claimed is free again."""
+    def taken(self, gb: float) -> None:
+        """The admitted job uses this much by now: only the rest of its size stays held back."""
+        p = room_dir() / f"claim-{self.id}.json"
         try:
-            (room_dir() / f"claim-{self.id}.json").unlink()
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"t": time.time(), "ram": max(0.0, self.ram - gb), "commit": max(0.0, self.commit - gb),
+                                       "keep": BUILD_CLAIM_S}), encoding="utf-8")
+            os.replace(tmp, p)
         except OSError:
             pass
+
+    def done(self) -> None:
+        """The admitted job is over: what it claimed is free again."""
+        for _ in range(20):
+            try:
+                (room_dir() / f"claim-{self.id}.json").unlink(missing_ok=True)
+                return
+            except OSError:                            # a virus scanner or indexer has the just-written file open
+                time.sleep(0.05)
 
     def _unwait(self) -> None:
         try:
