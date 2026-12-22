@@ -72,60 +72,47 @@ def ensure_rom() -> Path:
     sys.exit(f"no ROM with SHA-1 {ROM_SHA1}: set XMEN2_ROM to your dump")
 
 
-def free_memory_gb() -> float | None:
-    """Available physical memory (Windows: GlobalMemoryStatusEx; Linux: MemAvailable), or None."""
-    try:
-        if sys.platform == "win32":
-            import ctypes
-
-            class MS(ctypes.Structure):
-                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-            ms = MS()
-            ms.dwLength = ctypes.sizeof(MS)
-            return ms.ullAvailPhys / 2**30 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)) else None
-        with open("/proc/meminfo") as f:
-            return next((int(line.split()[1]) / 2**20 for line in f if line.startswith("MemAvailable:")), None)
-    except (OSError, AttributeError, ValueError):
-        return None
-
-
 class MemGate:
-    """`with gate:` around one job of a pool: it starts only while `floor` GB of RAM is free
-    ($XMEN2_MIN_FREE_GB, else $PHASE_MIN_FREE_GB, else 3), or when none of this gate's jobs runs, or
-    after `max_wait` seconds (2026-10-24: an engine build that leaked ~1 GB per verify process ran
-    the machine out of memory at 20 processes). The first wait of a stretch is printed to stderr."""
+    """`with gate:` around one job of a pool: it starts only while the machine has room for it (tools/room.py: RAM,
+    promised memory and CPU, less a reserve for whoever is at the machine), or when none of this gate's jobs runs, or
+    after `max_wait` seconds (the pool may itself run inside a job that holds a machine slot). The first wait of a
+    stretch is printed to stderr. gb: one runner (0.02-0.08 GB measured, 2026-12-22)."""
 
-    def __init__(self, floor: float | None = None, max_wait: float = 120.0):
+    def __init__(self, gb: float = 0.1, max_wait: float = 120.0):
         import threading
-        env = os.environ.get("XMEN2_MIN_FREE_GB") or os.environ.get("PHASE_MIN_FREE_GB")
-        self.floor = floor if floor is not None else float(env or 3)
-        self.max_wait = max_wait
+        self.gb, self.max_wait = gb, max_wait
         self.cv = threading.Condition()
         self.running = self.waiting = 0
+        self.mine = threading.local()
 
     def __enter__(self) -> "MemGate":
         import time
-        with self.cv:
-            waited, t0 = False, time.time()
-            while (self.running > 0 and time.time() - t0 < self.max_wait
-                   and (free_memory_gb() or self.floor) < self.floor):
+
+        import room
+        req, t0, waited = room.Ask(self.gb, label="runner"), time.time(), False
+        while room.on():
+            try:
+                ok, why = req.ask(self.running)
+            except Exception as e:   # noqa: BLE001 (never a new failure mode)
+                ok, why = True, type(e).__name__
+            with self.cv:
+                if ok or self.running == 0 or time.time() - t0 >= self.max_wait:
+                    break
                 if not waited:
                     if self.waiting == 0:
-                        print(f"  (memory: {free_memory_gb() or 0:.1f} GB free < {self.floor:g}; holding new jobs, "
-                              f"{self.running} running)", file=sys.stderr, flush=True)
+                        print(f"  (machine room: {why}; holding new jobs, {self.running} running)", file=sys.stderr, flush=True)
                     self.waiting += 1
                     waited = True
                 self.cv.wait(timeout=2.0)
-            if waited:
-                self.waiting -= 1
+        req.end()
+        with self.cv:
+            self.waiting -= waited
             self.running += 1
+        self.mine.req = req
         return self
 
     def __exit__(self, *exc) -> None:
+        self.mine.req.done()
         with self.cv:
             self.running -= 1
             self.cv.notify_all()

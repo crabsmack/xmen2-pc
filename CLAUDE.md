@@ -142,7 +142,7 @@ phase.py runs from the main xmen2disasm checkout (its `build/phase_traces` holds
 caches; a fresh disasm worktree has none) with `XMEN2_RECOMP` = this worktree and `XMEN2_DISASM` /
 `XMEN2_REFS` set (else P9 looks for the corpus beside the worktree); stage lines go to
 `build/phaseN.log`. Its jobs follow the threads (cores less two; `PHASE_JOBS` overrides) and each
-pool waits while free RAM is under 3 GB (`PHASE_MIN_FREE_GB`), so don't lower `PHASE_JOBS` for memory.
+waits until RAM, promised memory and CPU have room (`tools/room.py`), so don't lower `PHASE_JOBS` for memory.
 ```
 uv run tools/gate.py [--files game/c/A.c ...] [--mode native]   # worker batch gate, own build dir: build,
     # pccheck, MPW match (docs/p4_mpw_matched.txt), verify + 6,000-frame TAS trace; fail-fast, one line per step

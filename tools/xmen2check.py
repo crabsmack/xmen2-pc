@@ -2242,7 +2242,7 @@ def main() -> int:
     p.add_argument("--frames", type=int, default=0, help="dev: only the first N frames of each run")
     p.add_argument("--jobs", type=int, default=24,
                    help="runner processes at once (each on its own runner copy; ~0.2 GB and a core each); a "
-                        "process starts while $XMEN2_MIN_FREE_GB (default 3) of RAM is free")
+                        "process starts when the machine has room for it (tools/room.py)")
     p.add_argument("--timeout", type=int, default=7200)
     p.add_argument("--out", default="", help="output directory (default build/verify)")
     p.add_argument("--keep-going", action="store_true", help="play every run even after one failed")

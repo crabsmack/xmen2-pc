@@ -694,7 +694,7 @@ of the time (noted where it mattered).
   43,200-frame + 4-branch replay (the ~1.06 GB ones of that day ran the crashing 9bcb006 engine
   above). So the job counts follow the threads (phase.py: the cores less two, `PHASE_JOBS` still
   wins; verify `--jobs 24`; synccorpus `--jobs`), and each pool starts a job only while 3 GB is
-  free (`PHASE_MIN_FREE_GB` / `XMEN2_MIN_FREE_GB`), or when none of its jobs is running, or after
+  free (since 2026-12-22 `tools/room.py` decides: promised memory and CPU too), or when none of its jobs is running, or after
   2 minutes; the first hold of a stretch is printed. Verify's per-run JSONs are byte-identical
   held (one process at a time) and not.
 - **The gate after the speed-ups (2026-10-25).** phase.py 7 with this batch (jobs by threads and
