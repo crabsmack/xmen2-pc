@@ -2,13 +2,13 @@
  "entries": {
   "scene1-4p": {
    "rows": 4433,
-   "digest": "0a0c6be08042aa9486ff424dc4ac4df6ebf48137",
+   "digest": "a18b0df870a1de755682e2aab706f595e19b3b6a",
    "chunks": [
     "b0505dfd0bb86307",
-    "2cdfa8c7eff1acca",
-    "8f93c9332f70196a",
-    "78ac1941612f654c",
-    "87529e550f3c0dc7"
+    "58431681db7d51e0",
+    "e37b3d4906d454aa",
+    "349ddbe93a8b2a64",
+    "994d83ddddf7be6c"
    ],
    "chunk_first": [
     "1",
@@ -17,9 +17,9 @@
     "3001",
     "4001"
    ],
-   "accepted": "2026-11-19",
-   "head": "b787034d75221c7d12c72a0346bd4b73a16ea7d7",
-   "reason": "The first reference (2026-11-19): the port's own pictures after the sprite table fixes (fdd5605, 777cbec). The frames in between were looked at by frame dumps (TAS sync 286 at 240 Hz: the player rises through them); the 16:9 and four-player whole frames are main's, unchanged by those fixes (every present-log row equal)."
+   "accepted": "2026-12-22",
+   "head": "fbdf528f838a5b685a8004fce67af9464fd30588",
+   "reason": "Players 3-4 drawn at their place in the game's draw order (in front of ordinary enemies and props, behind players 1-2) instead of behind every sprite; SiberiaB1 opening joins restored. Looked at scene1 players=4 frames 1000-4400 against the Dec 14 build: Cyclops (P3) now in front of the console, players 1-2 still in front of 3-4, P4 in front of P3 when they overlap, steady frame to frame; CloneA1 players 3 and 4 before/after."
   },
   "tas-144hz": {
    "rows": 102416,
