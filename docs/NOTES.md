@@ -3501,6 +3501,29 @@ written is a model of the chip.
 
 - **Not checked:** a real blocking driver in a window, and an online session with one such seat.
 
+## Sound running short: the loop that covers the gap (2026-12-22)
+
+- **What.** When the ring runs dry the engine's sound bridge (`recomp_audio_drc.h`) loops its last 5 to 25 ms
+  until sound comes again. Choosing the loop's length (`rab__find_loop_len`) tried 4,475 lags x 1,118 samples
+  in the audio callback, under the lock the game's thread waits for in `audio_flush`. On an ARM64 phone, in
+  another game's port, that took 19 ms (53 at most) of a 21 ms buffer and the sound never recovered. Engine
+  branch `loop-search` (9d76e38, the fork's 67f3b11 on this repo's pin): a coarse search over block averages,
+  then the exact one around its best three. Sound only: no game state, digest or `NP_VERSION` change.
+- **On a PC it was nearly as slow** (callback times from a temporary print in audio.c, scene 1
+  played with no window, each picture made to take 150 ms so the ring empties, `XMEN2_NO_PICTURE_SKIP=1`):
+
+  | callbacks | before, mean / max | now, mean / max |
+  |---|---|---|
+  | with a search (188 in each run) | 17.0 / 20.8 ms | 0.31 / 0.63 ms |
+  | without | 0.16 / 0.69 ms | 0.14 / 0.53 ms |
+
+  So each time the sound ran short, the callback took most of its 21 ms buffer.
+- **The same otherwise.** `XMEN2_WAV` equal byte for byte (6,000 TAS frames; 1,200 of scene 1). That tap is
+  before the bridge, so both bridges were also fed those two WAVs offline: with no stall their output is
+  identical, with a 300 ms stall every 60 frames it differs (the control: other loops chosen). The loop's
+  match at 300 moments of each: 0.9585 before and 0.9584 now, 0.9120 and 0.9120; none lost over 0.011.
+- **Not checked:** by ear, and on a real sound device (SDL's dummy driver here).
+
 ## Quick saves and rewind (2026-11-25)
 
 - **What.** A played run of XMen2Native: F5 saves to a slot, F7 loads it, F6 picks the next of 4;
