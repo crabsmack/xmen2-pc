@@ -3676,6 +3676,24 @@ Another port's release found the same shape first.
 - Debian 12 (2.36) and Ubuntu 22.04 (2.35) stay out: 22.04's SDL (2.0.20) also lacks what the code
   calls (2.24's).
 
+## How the work is ordered (2026-12-22)
+
+Decided after a review of how this project's time was spent. It replaces the older order in the local queue.
+
+- **Players first.** What players run into (issue #7's "5 to 8 fps" is first) comes before features, features
+  before process. The remaining decompilation goals (a shiftable build, typed data, a mod built for both the
+  ROM and the port, the ByteMatch listing) are parked until they are asked for.
+- **An unsigned M6 is "unsigned", not a failure.** Every phase 7 record so far reads as failed only because M6
+  waits for a sign-off. phase.py will report it as its own state, and will run one criterion alone.
+- **Don't measure unchanged code again**: phases 5 and 6 inside a phase 7 run are answered from the last record
+  when nothing they cover changed.
+- **The random four-player input generator becomes a tool**: it reached what no stage input reaches.
+- **Next to try, mock-up before building:** a folder for the player's own files (palettes and music first), an
+  option, off by default (issues #3 and #8).
+- **Next to measure, before changing anything:** online speed on long links ("The cushion after a correction").
+- Text about finished phases lives in docs/HAND_C.md, not in CLAUDE.md. Merged, clean worktrees are removed by
+  the session that finds them.
+
 ## Open questions
 
 - (Resolved 2026-10-17 by the user: keep AvalonB1_RunScene's CLEAR_COUNTER.) It byte-matches only
