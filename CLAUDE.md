@@ -125,6 +125,10 @@ build/system/GPU/displays/options header, `[event] T s, frame F: ...` lines, a `
 5 min and at exit, the counters line's "host". A double-click's log goes to xmen2.log beside the exe
 (XMEN2_LOG=FILE forces it); packages carry build.txt (version + commit). A player's crash stack:
 uv run tools/crashsym.py PLAYER.log [--map MAP]   # names XMen2.exe+0x... frames from a build of the log's commit
+A stop (a crash, xm::fatal) of a played run leaves crash-reports/<time>/ with its inputs (crash_report.cpp, NOTES
+"Crash reports"); a new way for the port to stop calls xm_stopping(why) before it exits:
+uv run tools/capture.py crash FOLDER [--exe EXE]   # replays one: the same stop?
+uv run tools/crashcheck.py OUT                     # ~2 min: planted stops, loads, rewinds, online, controls
 XMEN2_PRESENT_TRACE=FILE (played run) + uv run tools/presenttrace.py FILE [--display-hz H]
 #   frame pacing: what each display refresh showed (judder, dropped pictures, timer lateness);
 #   XMEN2_FULLSCREEN=1 starts fullscreen. NOTES "Present trace"

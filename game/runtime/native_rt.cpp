@@ -36,6 +36,16 @@ uint8_t *xm_arena_ffff;   /* the same memory as $FFFFxxxx: xm_arena + $10000 */
 extern uint8_t g_rom[0x400000];
 }
 
+/* a stop's reason to the report (platform/native/crash_report.cpp), once: a stop inside it is its end */
+static void (*s_stop_hook)(const char *why);
+extern "C" void xm_set_stop_hook(void (*hook)(const char *why)) { s_stop_hook = hook; }
+extern "C" void xm_stopping(const char *why)
+{
+    void (*h)(const char *) = s_stop_hook;
+    s_stop_hook = nullptr;
+    if (h) h(why);
+}
+
 namespace xm {
 
 char g_fatal_msg[512];
@@ -48,6 +58,7 @@ char g_fatal_msg[512];
     va_end(ap);
     fprintf(stderr, "[native] %s\n", g_fatal_msg);
     fflush(stderr);
+    xm_stopping(g_fatal_msg);
     exit(5);
 }
 

@@ -51,6 +51,7 @@ extern "C" unsigned long g_snd_frame;   /* the sound's frame number (chip_trace.
 {
     fprintf(stderr, "[native] machine: %s\n", what);
     fflush(stderr);
+    xm_stopping(what);
     exit(5);
 }
 
@@ -548,9 +549,12 @@ static uint16_t vdp_status(void)
 static void hw_read_guard(const char *what)
 {
     if (++s_fs_reads > 20000000u) {
-        fprintf(stderr, "[native] no sync point after %llu hardware reads: stuck polling %s\n",
-                (unsigned long long)s_fs_reads, what);
+        char why[160];
+        snprintf(why, sizeof why, "no sync point after %llu hardware reads: stuck polling %s",
+                 (unsigned long long)s_fs_reads, what);
+        fprintf(stderr, "[native] %s\n", why);
         fflush(stderr);
+        xm_stopping(why);
         exit(3);
     }
 }

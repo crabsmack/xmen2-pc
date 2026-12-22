@@ -21,6 +21,8 @@ void diag_hold_all(void);                     /* the frame in progress is a wait
 void diag_sdl_event(const void *sdl_event);   /* host_sdl's event loops: window, device and display events */
 void diag_window(const char *why);            /* the window's size, mode and display, as an event */
 std::string diag_counters_json(void);         /* the counters line's "host" */
+void diag_crash_note(void);                   /* crash_report.cpp: the log's last line after a crash's stack */
+std::string diag_played(void);                /* "123.4 s, frame 7380, screen SiberiaB1" */
 std::string diag_build(void);                 /* build.txt's line ("v1.7.0 <sha>"), or "dev build (no build.txt)" */
 std::string diag_os(void);                    /* "Windows 10.0.26100", "Ubuntu 24.04.1 LTS, Linux 6.8 x86_64" */
 

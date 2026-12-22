@@ -1682,6 +1682,10 @@ can't be written). Attach the one of the run that went wrong
 https://github.com/crabsmack/xmen2-pc/issues. It says which build, the PC's system, graphics card
 and displays, the options, and what happened when (screens, slow frames, sound), and nothing
 personal: no names or paths.
+After a crash there is also a folder in crash-reports here (or in {userdir}), named by the time:
+report.txt says what stopped, inputs.input holds the session's controller inputs, so the crash can
+be replayed exactly. Zip that folder and attach it too. It is written only when the game stops by
+itself, stays on your PC, and has no picture, sound, names or paths in it.
 
 Licenses of the parts it is built from: LICENSES/.
 """

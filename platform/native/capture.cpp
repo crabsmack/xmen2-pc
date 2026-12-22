@@ -308,20 +308,28 @@ static bool s_rec_auto;                       /* a playtest build's own: saved a
 static std::vector<std::array<uint16_t, 4>> *s_rec;
 static std::vector<RecRow> s_rec_rows;        /* [k]: sync point k * REC_ROW_EVERY */
 static std::vector<uint64_t> s_rec_f10;       /* the frames F10 changed the wide game's view in */
+static int s_rec_f10_now;                     /* pressed since the last frame's pads */
 static std::string s_rec_options;             /* as the run began: F10 changes them, and is replayed */
 
-/* The recording's first `frames` frames to its file: through a second file, so a kill while it is written
-   leaves the last one. */
-static bool rec_write_to(size_t frames)
+extern "C" int capture_record_scene(void)
 {
-    std::string tmp = s_rec_path + ".tmp";
+    const char *e = getenv("XMEN2_DEBUG_SCENE");
+    return options_first_scene() >= 0 ? options_first_scene() : e && *e ? atoi(e) : -1;
+}
+
+std::string capture_record_options(void) { return s_rec_options.empty() ? options_game_text() : s_rec_options; }
+
+/* The recording's first `frames` frames to a file: through a second file, so a kill while it is written
+   leaves the last one. */
+static bool rec_write_to(const std::string &path, size_t frames)
+{
+    std::string tmp = path + ".tmp";
     FILE *f = fopen(tmp.c_str(), "w");
     if (!f) return false;
     fprintf(f, "# xmen2 input recording: %zu runner frames\n", frames);
     fprintf(f, "# session %llu\n", (unsigned long long)machine_session_seed());
-    const char *env_scene = getenv("XMEN2_DEBUG_SCENE");
-    fprintf(f, "# scene %d\n", options_first_scene() >= 0 ? options_first_scene() : env_scene && *env_scene ? atoi(env_scene) : -1);
-    fprintf(f, "# options %s\n", (s_rec_options.empty() ? options_game_text() : s_rec_options).c_str());
+    fprintf(f, "# scene %d\n", capture_record_scene());
+    fprintf(f, "# options %s\n", capture_record_options().c_str());
     size_t n = 0, k = 0;
     for (size_t i = 1; i <= frames; i++) {
         const auto &p = (*s_rec)[i];
@@ -344,7 +352,7 @@ static bool rec_write_to(size_t frames)
     bool ok = !ferror(f);
     ok = fclose(f) == 0 && ok;
     std::error_code ec;
-    if (ok) std::filesystem::rename(tmp, s_rec_path, ec);   /* replaces it */
+    if (ok) std::filesystem::rename(tmp, path, ec);   /* replaces it */
     return ok && !ec;
 }
 
@@ -363,7 +371,7 @@ static void rec_write(void)   /* at exit: netplay.cpp has cut it to the final fr
     size_t n = rec_all(), sep = s_rec_path.find_last_of("/\\");
     if (s_rec_auto && !n) return;   /* closed before a frame */
     const std::string shown = s_rec_auto && sep != std::string::npos ? "recordings/" + s_rec_path.substr(sep + 1) : s_rec_path;
-    if (rec_write_to(n)) fprintf(stderr, "[capture] wrote %s (%zu frames)\n", shown.c_str(), n);
+    if (rec_write_to(s_rec_path, n)) fprintf(stderr, "[capture] wrote %s (%zu frames)\n", shown.c_str(), n);
     else fprintf(stderr, "[capture] cannot write %s\n", shown.c_str());
 }
 
@@ -372,8 +380,21 @@ extern "C" bool capture_recording(void) { return s_rec != nullptr; }
 /* diag.cpp's crash note: what was played up to here, which is what the report is about */
 extern "C" void capture_record_save(void)
 {
-    if (s_rec_auto && rec_frames()) rec_write_to(rec_frames());
+    if (s_rec_auto && rec_frames()) rec_write_to(s_rec_path, rec_frames());
 }
+
+/* crash_report.cpp: every played run's inputs, in memory only unless one of the recordings above asked
+   for a file; and all of them to a file at a stop, the frames a rollback could still change included */
+extern "C" void capture_record_memory(void)
+{
+    if (s_rec) return;
+    s_rec = new std::vector<std::array<uint16_t, 4>>(1);
+    s_rec_rows.reserve(4096);
+}
+
+extern "C" uint64_t capture_record_frames(void) { return rec_all(); }
+
+bool capture_record_write(const std::string &path) { return rec_all() && rec_write_to(path, rec_all()); }
 
 extern "C" void capture_record_row(uint64_t sync, uint64_t frame, uint64_t digest)
 {
@@ -385,7 +406,7 @@ extern "C" void capture_record_row(uint64_t sync, uint64_t frame, uint64_t diges
 
 extern "C" void capture_record_f10(void)
 {
-    if (s_rec) s_rec_f10.push_back(s_rec->size());   /* the frame whose pads come next */
+    if (s_rec) s_rec_f10_now++;   /* the frame whose pads come next */
 }
 
 /* A played run's start (main.cpp): a playtest build's recording begins. A folder that can't be written
@@ -449,8 +470,10 @@ extern "C" void capture_record_pads(uint64_t frame, const uint16_t pad[4])
     if (!s_rec || !frame) return;
     if (s_rec_options.empty()) s_rec_options = options_game_text();   /* the first frame: a guest has the host's */
     if (s_rec->size() > frame) s_rec->resize(frame);   /* run again: what followed is gone */
-    while (!s_rec_f10.empty() && s_rec_f10.back() > frame) s_rec_f10.pop_back();
-    if (s_rec_auto && frame % 3600 == 0 && s_rec->size() == frame) rec_write_to(rec_frames());   /* once a minute: a kill keeps the rest */
+    /* the view is in the savestate: a press at a frame run again is undone, unless pressed again now */
+    while (!s_rec_f10.empty() && s_rec_f10.back() >= frame) s_rec_f10.pop_back();
+    for (; s_rec_f10_now; s_rec_f10_now--) s_rec_f10.push_back(frame);
+    if (s_rec_auto && frame % 3600 == 0 && s_rec->size() == frame) rec_write_to(s_rec_path, rec_frames());   /* once a minute: a kill keeps the rest */
     while (s_rec->size() < frame) s_rec->push_back(s_rec->back());
     s_rec->push_back({ pad[0], pad[1], pad[2], pad[3] });
 }

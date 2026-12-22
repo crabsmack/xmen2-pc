@@ -51,6 +51,10 @@ struct LaunchPlan {
 bool        launcher_run(const std::string &rom, LaunchPlan *plan);   /* false: the player quit */
 std::string rom_check_path(const char *path);       /* main.cpp: "" if PATH is the game, else why not */
 std::string options_game_text(void);                /* netplay (R10): the game-changing options, k=v,... */
+std::string options_replay_look(const std::string &game);   /* the picture's and sound's a replay takes, less those in `game` */
+std::string capture_record_options(void);           /* capture.cpp: the game-changing options as the run began */
+bool        capture_record_write(const std::string &path);   /* ... every frame's inputs so far to a file */
+void        crash_report_install(bool played);      /* crash_report.cpp: what a stop leaves */
 bool        options_adopt_game(const std::string &text);   /* a guest takes the host's */
 /* netplay.cpp (phase 7 R1): rollback netplay of the release runner */
 bool        netplay_arg(int argc, char **argv, int *i);      /* --netplay ... options; true when it took one */
@@ -198,6 +202,12 @@ bool capture_recording(void);
 void capture_record_row(uint64_t sync, uint64_t frame, uint64_t digest);   /* plat_sync_row: every REC_ROW_EVERY-th */
 void capture_record_f10(void);                             /* F10 with the wide game: the replay presses it too */
 void capture_record_save(void);                            /* the file as of now (diag.cpp: a crash) */
+void capture_record_memory(void);                          /* crash_report.cpp: the inputs kept, in memory only */
+uint64_t capture_record_frames(void);                      /* ... the frames kept */
+int  capture_record_scene(void);                           /* the scene the run started at, -1 the game's own */
+/* a stop: native_rt.cpp calls the hook with the reason, once (its fatal, machine.cpp's, state.cpp's) */
+void xm_stopping(const char *why);
+void xm_set_stop_hook(void (*hook)(const char *why));
 #define REC_ROW_EVERY 60
 void capture_video_frame(const uint32_t *fb, int stride, int w, int h);   /* XMEN2_CAPTURE */
 void capture_video_repeat(void);                           /* plat_frame_repeat: the same picture again */

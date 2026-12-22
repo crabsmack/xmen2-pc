@@ -19,12 +19,19 @@ Plays a recording headless and compares the game with the rows it carries (`# ro
 60th sync point: --record-inputs, and a playtest build's recordings/*.input). Exit 0: the same game to the
 last row, so what was seen in it can be replayed; 1: the first row that differs (another build's game, or an
 input the recording missed); 2: nothing to compare.
+
+    uv run tools/capture.py crash FOLDER [--exe EXE]
+
+Replays a player's crash report (crash-reports/<time>/, docs/NOTES.md "Crash reports") with its own command:
+exit 0 when the same game reaches the same stop at the same frame, 1 when it doesn't. Use the report's build.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -100,6 +107,53 @@ def check(a) -> int:
     return 0
 
 
+def read_report(folder: Path) -> dict:
+    """A crash report's fields (platform/native/crash_report.cpp), and its replay's arguments after the ROM."""
+    text = (folder / "report.txt").read_text(encoding="utf-8", errors="replace")
+    f = {k.lower(): v.strip() for k, v in re.findall(r"^(Why|Frame|Build|Options|Inputs): *(.*)$", text, re.M)}
+    m = re.search(r"^  \S+ xmen2\.bin (--benchmark .*)$", text, re.M)
+    f["frame"] = int(f["frame"].split()[0])
+    f["args"] = shlex.split(m.group(1)) if m else []
+    # the place without the program's name and the symbol only a build with its map beside it prints
+    f["stop"] = re.sub(r"\S+\.exe\+", "+", f["why"].split(" (")[0])
+    f["text"] = text
+    return f
+
+
+def replay_report(folder: Path, exe: Path, work: Path, env: dict | None = None) -> dict:
+    """Plays a report's inputs with its own replay command: {"same": reached the same stop, "why": what happened}."""
+    rep, take = read_report(folder), folder / "inputs.input"
+    if not rep["args"] or not take.is_file():
+        return {"same": False, "why": "the report has no inputs"}
+    digest = work / "digest.csv"
+    r = subprocess.run([str(exe), str(common.ensure_rom()), *rep["args"], "--digest", str(digest)], cwd=folder,
+                       env={**os.environ, "SDL_AUDIODRIVER": "dummy", "XMEN2_CRASH_REPORTS": str(work / "reports"), **(env or {})},
+                       capture_output=True, text=True, errors="replace")
+    got = dict(l.strip().split(",", 1) for l in digest.read_text().splitlines() if l[:1].isdigit()) if digest.is_file() else {}
+    rows = read_rows(take)
+    for sync, frame, want in rows:
+        if got.get(str(sync), "").lower() != want:
+            return {"same": False, "why": f"DIFFERS at sync point {sync} (frame {frame} of {rep['frame']})"}
+    new = sorted((work / "reports").glob("*/report.txt"))
+    if not new:
+        return {"same": False, "why": f"the same game ({len(rows)} rows equal), but it didn't stop (exit {r.returncode})"
+                                      + ("" if r.returncode == 0 else f": {r.stderr.strip()[-300:]}")}
+    n = read_report(new[0].parent)
+    same = (n["frame"], n["stop"]) == (rep["frame"], rep["stop"])
+    return {"same": same, "why": f"{'the same stop' if same else 'ANOTHER STOP'}: {n['why']} at frame {n['frame']}"
+                                 + ("" if same else f", not {rep['why']} at frame {rep['frame']}") + f" ({len(rows)} rows equal)"}
+
+
+def crash(a) -> int:
+    import tempfile
+    folder = Path(a.folder).resolve()
+    print(f"{folder.name}: {read_report(folder).get('build', 'no build line')}")
+    with tempfile.TemporaryDirectory(prefix="xmen2crash_") as td:
+        res = replay_report(folder, Path(a.exe).resolve() if a.exe else native_exe(), Path(td))
+    print(res["why"])
+    return 0 if res["same"] else 1
+
+
 def render(a) -> int:
     take = Path(a.take).resolve()
     out = Path(a.out).resolve()
@@ -149,8 +203,11 @@ def main() -> int:
     c = sub.add_parser("check", help="replay a recording and compare the game with the rows it carries")
     c.add_argument("take")
     c.add_argument("--exe", default="", help="the native runner (default: build/Release/XMen2Native.exe)")
+    k = sub.add_parser("crash", help="replay a player's crash report (its folder) and say whether it stops the same way")
+    k.add_argument("folder")
+    k.add_argument("--exe", default="", help="the native runner, of the report's build (default: build/Release/XMen2Native.exe)")
     a = ap.parse_args()
-    return check(a) if a.cmd == "check" else render(a)
+    return {"check": check, "crash": crash, "render": render}[a.cmd](a)
 
 
 if __name__ == "__main__":

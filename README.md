@@ -328,6 +328,11 @@ RecompLauncher, the log is the program's output as before. Attach it to an
 graphics card and displays, the options, and what happened when (screens, frames that came late,
 sound underruns), and nothing personal (no names or paths).
 
+If the game crashes, it also leaves a folder in `crash-reports` beside the program (or in that other folder),
+named by the time: `report.txt` says what stopped, and `inputs.input` holds the session's controller inputs, so
+the crash can be replayed exactly. Zip the folder and attach it as well. It is written only when the game
+stops by itself, stays on your PC, and has no picture, sound, names or paths in it.
+
 ## How it was made
 
 The game was taken apart in [xmen2disasm](https://github.com/crabsmack/xmen2disasm), a

@@ -9,14 +9,31 @@
  * happened and the host stack above it: `[crash] exception C0000005 at XMen2Verify.exe+0x1234
  * (func_01F578+0x2c)`, then `[crash]  #1 ...` per frame, unwound with the x64 unwind tables (no
  * PDB needed) and named from the linker's map ($XMEN2_CRASH_MAP, else the .map beside the
- * runner). XMEN2_CRASH_FRAME=N makes the runner fault at runner frame N (xm_crash_test): the test
+ * runner). The same lines are kept for the native runner's report (xm_crash_text; platform/native/
+ * crash_report.cpp). XMEN2_CRASH_FRAME=N makes the runner fault at runner frame N (xm_crash_test): the test
  * that the report works. A played XMen2Native adds a note after the stack (xm_set_crash_note,
  * diag.cpp: the frame, the screen, the time played). On Linux a fatal signal prints the same three
  * (glibc's backtrace for the stack). */
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* the "[crash]" lines, for a report: no path in them, only a module's file name */
+static char s_text[16384];
+static size_t s_text_n;
+extern "C" const char *xm_crash_text(void) { return s_text; }
+
+static void keep_line(const char *fmt, ...)
+{
+    if (s_text_n + 1 >= sizeof s_text) return;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(s_text + s_text_n, sizeof s_text - s_text_n, fmt, ap);
+    va_end(ap);
+    if (n > 0) s_text_n += (size_t)n < sizeof s_text - s_text_n ? (size_t)n : sizeof s_text - s_text_n - 1;
+}
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -125,7 +142,9 @@ static void walk(CONTEXT c)
             RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, c.Rip, fn, &c, &handler, &frame, nullptr);
         }
         if (!c.Rip) break;
-        fprintf(stderr, "[crash]  #%d %s\n", i, where(c.Rip).c_str());
+        std::string at = where(c.Rip);
+        fprintf(stderr, "[crash]  #%d %s\n", i, at.c_str());
+        keep_line("[crash]  #%d %s\n", i, at.c_str());
     }
 }
 
@@ -154,10 +173,16 @@ static LONG WINAPI on_unhandled(EXCEPTION_POINTERS *e)
 {
     static volatile LONG once;
     if (InterlockedExchange(&once, 1)) return EXCEPTION_CONTINUE_SEARCH;
-    fprintf(stderr, "[crash] exception %08lX at %s\n", (unsigned long)e->ExceptionRecord->ExceptionCode,
-            where((uint64_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress).c_str());
+    std::string at = where((uint64_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress);
+    fprintf(stderr, "[crash] exception %08lX at %s\n", (unsigned long)e->ExceptionRecord->ExceptionCode, at.c_str());
+    keep_line("[crash] exception %08lX at %s\n", (unsigned long)e->ExceptionRecord->ExceptionCode, at.c_str());
     walk_guarded(e->ContextRecord);
-    note_guarded();
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW) {   /* no stack left to write a report on */
+        HANDLE t = CreateThread(nullptr, 1 << 20, [](void *) -> DWORD { note_guarded(); return 0; }, nullptr, 0, nullptr);
+        if (t) { WaitForSingleObject(t, 10000); CloseHandle(t); }
+    } else {
+        note_guarded();
+    }
     fflush(stderr);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -172,6 +197,7 @@ extern "C" void xm_install_crash_trace(void)
 #elif defined(__linux__)
 /* Linux: a fatal signal prints the signal, the stack (glibc's backtrace: module+offset, named where
    the program exports the symbol) and the note, then dies of the signal as before. */
+#include <dlfcn.h>
 #include <execinfo.h>
 #include <signal.h>
 #include <unistd.h>
@@ -185,6 +211,15 @@ static void on_signal(int sig)
     int n = backtrace(pcs, 48);
     fflush(stderr);
     backtrace_symbols_fd(pcs, n, 2);
+    keep_line("[crash] signal %d (%s)\n", sig, strsignal(sig));
+    for (int i = 0; i < n; i++) {   /* the same frames, their modules without the folders */
+        Dl_info d = {};
+        if (!dladdr(pcs[i], &d) || !d.dli_fname) { keep_line("[crash]  #%d %p\n", i, pcs[i]); continue; }
+        const char *base = strrchr(d.dli_fname, '/');
+        keep_line("[crash]  #%d %s+0x%llx%s%s%s\n", i, base ? base + 1 : d.dli_fname,
+                  (unsigned long long)((char *)pcs[i] - (char *)d.dli_fbase), d.dli_sname ? " (" : "",
+                  d.dli_sname ? d.dli_sname : "", d.dli_sname ? ")" : "");
+    }
     if (s_note) s_note();
     fflush(stderr);
     signal(sig, SIG_DFL);
@@ -197,7 +232,7 @@ extern "C" void xm_install_crash_trace(void)
     static bool done;
     if (done) return;
     done = true;
-    static char alt[64 * 1024];   /* a stack overflow's handler needs a stack of its own */
+    static char alt[256 * 1024];   /* a stack overflow's handler needs a stack of its own (the note writes the report on it) */
     stack_t ss = {};
     ss.ss_sp = alt;
     ss.ss_size = sizeof alt;

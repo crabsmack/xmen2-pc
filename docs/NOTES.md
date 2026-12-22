@@ -3502,6 +3502,37 @@ package never does.
   name. Controls: a changed pad and a removed F10 line must both read as DIFFERS. (F10 changes nothing in the
   TAS's first 9,000 frames, so that case plays the two-player run, where the removed line shows at sync 3060.)
 
+## Crash reports (2026-12-22)
+
+A crash left a stack and one line in the log: where, not how to get there. Now a played run that stops leaves
+`crash-reports/<UTC time>/` beside the program (or in the log's fallback folder), and its inputs replay to the
+same stop. `platform/native/crash_report.cpp`.
+- **What stops:** a host exception or a fatal signal (`crash_win.cpp`, after the stack), and the port's own fatal
+  errors (`xm::fatal`, `machine_fatal`, `xm_state_fatal`, the stuck hardware poll: each calls `xm_stopping`).
+  Quitting, a lost connection or a refused match is no stop, and a kill or a hang leaves nothing.
+- **report.txt:** why, the frame, the build, the system, the screen, the options, the `[crash]` lines (module
+  names and offsets, so `crashsym.py` reads it as it reads a log) and the replay's command. No path, user or
+  computer name: `shader_preset`, whose value is a path, is left out.
+- **inputs.input:** `--record-inputs`' format, `# row` digests included. Every played run keeps it in memory (8
+  bytes a frame, 1.7 MB an hour); a release build still writes nothing unless it stops.
+- **The timeline** is the one the game was on: a load, a rewind and a rollback replace what followed. Online it
+  has the frames that ran on guessed inputs too, since the stopped frame ran with them (a playtest's recording
+  stops a second before those). An F10 press that a load undid is dropped, and one pressed on the first frame
+  after a load is kept (the view is in the savestate; before, that press was lost from a recording).
+- **`uv run tools/capture.py crash FOLDER [--exe EXE]`** replays one: exit 0 the same stop, 1 not (the inputs
+  DIFFER, another stop, or none). Use the build report.txt names.
+- **`uv run tools/crashcheck.py OUT`** (~2 min), 11 lines: a planted exception and a planted fatal error, one
+  after a quick load and two rewinds with other inputs played after each, F10 around a load, a seat over a bad
+  link, a release build's folder searched for names and paths, the fallback folder, and runs that must write
+  nothing. Controls: a changed pad, and a log that ignores the load and the rewinds, must both DIFFER. On the
+  build before this one the stops leave no folder.
+  Linux (the WSL build, by hand): signal 11 at frame 3,000, the replay's 3,000 digests equal, the same stop.
+- Test hooks: `XMEN2_CRASH_FRAME=N` (an exception), `XMEN2_STOP_FRAME=N` (a fatal error), `XMEN2_CRASH_REPORTS=DIR`
+  (the folders go there, headless runs too; `0`: none), `XMEN2_SCRIPT_BY_STEP=1` (the script goes on after a load
+  instead of going back with the game: without it the frames played again get the same pads, and a log that
+  ignored the load would pass).
+- No message says so on screen: the log's last line names the folder. A message box is the user's call.
+
 ## Measured capacity (2026-12-22)
 
 How much runs at once came from fixed numbers: the threads less two, 24, 20, 8, and "3 GB free". Now

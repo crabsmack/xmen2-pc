@@ -39,7 +39,6 @@ extern "C" {
 #include <sys/utsname.h>
 #endif
 
-extern "C" void xm_set_crash_note(void (*note)(void));   /* game/runtime/crash_win.cpp */
 
 namespace {
 
@@ -346,14 +345,22 @@ void at_exit(void)
     summary("end:", s_tot, secs(now()), false);
 }
 
-void crash_note(void)
+}  // namespace
+
+std::string diag_played(void)
 {
-    fprintf(stderr, "[crash] played %.1f s, frame %llu, screen %s, late frames %llu, events %llu\n", secs(now()),
-            (unsigned long long)s_frame, s_screen.c_str(), (unsigned long long)s_tot.late, (unsigned long long)s_events);
-    capture_record_save();   /* a playtest build's inputs up to here */
+    char b[64];
+    snprintf(b, sizeof b, "%.1f s, frame %llu, screen ", s_on ? secs(now()) : 0.0, (unsigned long long)s_frame);
+    return b + s_screen;
 }
 
-}  // namespace
+void diag_crash_note(void)
+{
+    if (!s_on) return;
+    fprintf(stderr, "[crash] played %s, late frames %llu, events %llu\n", diag_played().c_str(),
+            (unsigned long long)s_tot.late, (unsigned long long)s_events);
+    capture_record_save();   /* a playtest build's inputs up to here */
+}
 
 /* achievements.cpp's User-Agent: the build (build.txt's line) and the system, as the log names them */
 std::string diag_build(void) { return read_build(); }
@@ -428,7 +435,6 @@ void diag_open(void *sdl_window, void *sdl_renderer, int audio_ok)
     AudioStats st;
     audio_get_stats(&st);
     s_underruns_w0 = st.underrun_flushes;
-    xm_set_crash_note(crash_note);
     atexit(at_exit);   /* the "end:" summary, after main.cpp's counters line (registered later, run first) */
 }
 

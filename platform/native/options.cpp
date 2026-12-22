@@ -388,6 +388,22 @@ std::string options_game_text(void)
     return o;
 }
 
+/* crash_report.cpp: the presentation options a headless replay takes too, as they are now (a crash can be
+   in the drawing), less those the game's text already has. The window's own (pacing, scaling, the shader
+   preset, whose value is a path) stay out. */
+std::string options_replay_look(const std::string &game)
+{
+    std::string o;
+    for (const OptDef &d : s_defs) {
+        std::string k = std::string(d.name) + "=";
+        if (!presentation_only(d, false) || !strcmp(d.name, "pacing") || !strcmp(d.name, "scaling") ||
+            !strcmp(d.name, "shader_preset") || ("," + game).find("," + k) != std::string::npos)
+            continue;
+        o += (o.empty() ? "" : ",") + k + effective(d);
+    }
+    return o;
+}
+
 /* The host's text: refused (false), changing nothing, when it names an option this build lacks, a
    value it can't take or a presentation option */
 bool options_adopt_game(const std::string &text)

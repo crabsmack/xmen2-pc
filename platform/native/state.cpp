@@ -27,13 +27,14 @@
 
 [[noreturn]] static void xm_state_fatal(const char *fmt, ...)
 {
+    char why[512];
     va_list ap;
     va_start(ap, fmt);
-    fprintf(stderr, "[native] state: ");
-    vfprintf(stderr, fmt, ap);
-    fprintf(stderr, "\n");
+    vsnprintf(why, sizeof why, fmt, ap);
     va_end(ap);
+    fprintf(stderr, "[native] state: %s\n", why);
     fflush(stderr);
+    xm_stopping(why);
     exit(5);
 }
 

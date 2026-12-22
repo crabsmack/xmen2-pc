@@ -650,8 +650,13 @@ extern "C" void plat_frame_begin(uint64_t frame)
             uint16_t live[4];
             host_input(live);
         }
-        script_pads(frame, pad);
-        if (std::find(s_script_f10.begin(), s_script_f10.end(), frame) != s_script_f10.end()) options_toggle_widescreen();
+        /* XMEN2_SCRIPT_BY_STEP=1 (tools/crashcheck.py): the script goes on after a quick load or a rewind instead
+           of going back with the game, as a player does: other pads on the frames played again */
+        static const bool by_step = [] { const char *e = getenv("XMEN2_SCRIPT_BY_STEP"); return e && *e == '1'; }();
+        static uint64_t step;
+        const uint64_t at = by_step ? ++step : frame;
+        script_pads(at, pad);
+        if (std::find(s_script_f10.begin(), s_script_f10.end(), at) != s_script_f10.end()) options_toggle_widescreen();
     }
     if (s_flip && frame >= s_flip && frame < s_flip + 8) pad[0] ^= GPAD_C;   /* --flip: the latency probe */
     capture_record_pads(frame, pad);   /* --record-inputs */
@@ -702,10 +707,13 @@ static void maybe_shot(uint64_t frame)
 
 extern "C" void xm_install_crash_trace(void);   /* game/runtime/crash_win.cpp */
 extern "C" void xm_crash_test(uint64_t frame);
+namespace xm { [[noreturn]] void fatal(const char *fmt, ...); }   /* native_rt.cpp */
 
 extern "C" void plat_frame_end(uint64_t frame)
 {
     xm_crash_test(frame);   /* XMEN2_CRASH_FRAME */
+    static const char *stop = getenv("XMEN2_STOP_FRAME");   /* the port's own fatal error, on purpose (crash_report.cpp) */
+    if (stop && *stop && frame == strtoull(stop, nullptr, 10)) xm::fatal("XMEN2_STOP_FRAME=%s: stopping on purpose", stop);
     if (s_scan_flip) {   /* --flip-scan's flipped frames: their present rows only */
         present_whole(frame, &s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height(), false);
         return;
@@ -1274,6 +1282,7 @@ int main(int argc, char **argv)
         s_interactive = 1;
         if (!script) capture_record_playtest();   /* a playtest build: the run's inputs, for its replay */
     }
+    crash_report_install(s_interactive != 0);   /* a stop leaves a report and the inputs (or XMEN2_CRASH_REPORTS) */
     /* the session machine: asked for, or a played run's, with a seed from the clock (as a console's
        power-on moment varies) */
     if (s_interactive && !session) {
