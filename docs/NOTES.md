@@ -3710,8 +3710,8 @@ Decided after a review of how this project's time was spent. It replaces the old
 - **Players first.** What players run into (issue #7's "5 to 8 fps" is first) comes before features, features
   before process. The remaining decompilation goals (a shiftable build, typed data, a mod built for both the
   ROM and the port, the ByteMatch listing) are parked until they are asked for.
-- **An unsigned M6 is "unsigned", not a failure.** Every phase 7 record so far reads as failed only because M6
-  waits for a sign-off. phase.py will report it as its own state, and will run one criterion alone.
+- **An unsigned M6 is "unsigned", not a failure.** Three of the six phase 7 records read as failed only because
+  M6 waits for a sign-off. phase.py reports it as its own state (UNSIGNED), and will run one criterion alone.
 - **Don't measure unchanged code again**: phases 5 and 6 inside a phase 7 run are answered from the last record
   when nothing they cover changed.
 - **The random four-player input generator becomes a tool**: it reached what no stage input reaches.
