@@ -67,7 +67,8 @@ CPU_MAX, CPU_WAIT_S = 0.90, 120.0
 CLASSES = {"play": 0, "check": 1, "night": 2, "auto": 3}
 CLASS_ENV, HELD_ENV = "DKIT_ROOM_CLASS", "DKIT_ROOM_HELD"   # HELD: this tree's build already asked
 YIELD_S, WAITER_FRESH_S = 1800.0, 30.0
-CLAIM_S = 45.0                  # a just-started job's size is still held back this long (it hasn't taken it yet)
+CLAIM_S, BUILD_CLAIM_S = 15.0, 45.0   # a just-started job's size is held back this long: it hasn't taken it yet. Measured
+#                                       2026-12-22: 12 game runs had 90 % of theirs 1.5-3.7 s after starting; a build grows
 COMMIT_PER_RAM = 2.2            # a game run; compilers use what they promise (BUILD_COMMIT_PER_RAM)
 BUILD_GB, BUILD_COMMIT_PER_RAM, BUILD_RUNS = 2.5, 1.0, 5
 MARGIN, PAD_GB, KEEP_RUNS, KEEP_DAYS = 1.25, 0.25, 20, 30
@@ -535,7 +536,7 @@ def _judge(st: str, cls: str, ram: float, commit: float, others: int, cpu: float
     """rule() with the machine's readings, the claims and who waits; reserves nothing."""
     if cls == "auto" and st == "busy":
         return False, "the user is busy (a game): nothing starts by itself"
-    claims = _live("claim", CLAIM_S)
+    claims = [c for c in _live("claim", BUILD_CLAIM_S) if time.time() - c.get("t", 0) < c.get("keep", CLAIM_S)]
     held = (sum(c.get("ram", 0) for c in claims), sum(c.get("commit", 0) for c in claims))
     ok, why = rule(st, ram, commit, memory(), max(others, len(claims)), cpu, waited, held, brief)
     if ok:
@@ -748,7 +749,8 @@ class Ask:
             d = room_dir()
             if ok:
                 (d / f"claim-{self.id}.json").write_text(json.dumps(
-                    {"t": now, "ram": self.ram, "commit": self.commit}), encoding="utf-8")
+                    {"t": now, "ram": self.ram, "commit": self.commit,
+                     "keep": BUILD_CLAIM_S if self.brief else CLAIM_S}), encoding="utf-8")
                 self._unwait()
             else:
                 (d / f"wait-{self.id}.json").write_text(json.dumps(
