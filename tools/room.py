@@ -32,6 +32,10 @@ Sizes are measured: record(kind, ram, commit) after a run, size(kind, n) before 
 0.25 GB; the largest of fewer than ten). Before the first measurement the size is a guess, and says so. Commit without a
 measurement is RAM x COMMIT_PER_RAM (measured on two kinds of runs: 2.1 and 1.7).
 
+Is it holding back too much? While any job waits, one line a minute says how busy the CPU was, what was free and what the
+job lacked (held.jsonl). review() adds them up: hours something waited, and how many of those the machine was under half
+busy. It is due every REVIEW_DAYS, or as soon as IDLE_HOURS of idle waiting pile up; `dkit status` says so at session start.
+
 State lives in a per-user directory outside every repo (%LOCALAPPDATA%\\dkit\\room, else ~/.cache/dkit/room;
 DKIT_ROOM_DIR overrides): peaks.json, the claims of just-started jobs, who is waiting, and waits.jsonl (every wait over a
 minute, why, and how long), which `status` sums up. DKIT_ROOM=0 turns the check off.
@@ -39,6 +43,7 @@ minute, why, and how long), which `status` sums up. DKIT_ROOM=0 turns the check 
     python room.py status      the readings, the reserve that applies, who waits, the waits of the last 14 days
     python room.py may-start --gb 2 [--class auto] [--json]     exit 0: a job of that size may start now; 1: not now, and why
     python room.py run [--kind build] [--gb 2.5] [--class C] -- COMMAND     wait for room, run it, learn its size
+    python room.py review [--done "what was decided"]     is it holding back too much; --done starts the next period
     python room.py --selftest  the rule on planted readings
 
 Stdlib only and self-contained.
@@ -67,6 +72,7 @@ COMMIT_PER_RAM = 2.2            # a game run; compilers use what they promise (B
 BUILD_GB, BUILD_COMMIT_PER_RAM, BUILD_RUNS = 2.5, 1.0, 5
 MARGIN, PAD_GB, KEEP_RUNS, KEEP_DAYS = 1.25, 0.25, 20, 30
 AWAY_IDLE_S = 15 * 60
+SAMPLE_S, REVIEW_DAYS, IDLE_HOURS, IDLE_CPU = 60.0, 14, 4.0, 0.5
 GAME_COVERS_GPU, GAME_GPU, GAME_FRESH_S = 10.0, 25.0, 20.0
 _game_lock = threading.Lock()
 _seq = [0]
@@ -748,6 +754,8 @@ class Ask:
                 (d / f"wait-{self.id}.json").write_text(json.dumps(
                     {"t": now, "id": self.id, "cls": self.cls, "since": self.t0, "label": self.label, "why": why}),
                     encoding="utf-8")
+        if not ok:
+            _held(st, why)
         self.why = "" if ok else why.split(" ", 2)[0] + " " + why.split(" ", 2)[1]
         return ok, f"{why} ({st})"
 
@@ -781,6 +789,83 @@ def short_of_commit(need_gb: float = 0.5) -> bool:
     """A job pool's quick look: too little promised memory left for one more small job, whoever is at the machine."""
     c = memory()["commit"]
     return on() and c is not None and c < need_gb + COMMIT_RESERVE["away"]
+
+
+# --- is it holding back too much -------------------------------------------------------------------------------------
+def _held(st: str, why: str) -> None:
+    """One line a minute, machine-wide, while anything waits. Never raises."""
+    try:
+        p, now = room_dir() / "held.jsonl", time.time()
+        if p.exists() and now - p.stat().st_mtime < SAMPLE_S:
+            return
+        cpu, m = cpu_busy(), memory()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with _Lock():
+            if p.exists() and now - p.stat().st_mtime < SAMPLE_S:
+                return
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": round(now), "st": st, "cpu": None if cpu is None else round(cpu, 2),
+                                    "ram": m["ram"] and round(m["ram"], 1), "commit": m["commit"] and round(m["commit"], 1),
+                                    "why": " ".join(why.split(" ")[:2])}) + "\n")
+    except (OSError, TypeError, KeyError):
+        pass
+
+
+def review(now: float | None = None) -> dict:
+    """Since the last review: hours something waited, those with the CPU under IDLE_CPU busy (by state and by what was
+    lacking), the free memory then, and whether a review is due."""
+    now = now or time.time()
+    d = room_dir()
+    mark = _read(d / "reviewed.json") or {}
+    if not mark.get("t"):
+        mark = {"t": now, "note": "counting starts"}
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "reviewed.json").write_text(json.dumps(mark), encoding="utf-8")
+        except OSError:
+            pass
+    rows = []
+    try:
+        for line in (d / "held.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+                if e["t"] >= mark["t"]:
+                    rows.append(e)
+            except (ValueError, KeyError, TypeError):
+                continue
+    except OSError:
+        pass
+    h = SAMPLE_S / 3600
+    idle = [e for e in rows if e.get("cpu") is not None and e["cpu"] < IDLE_CPU]
+    by: dict[str, float] = {}
+    for e in idle:
+        k = f"{e.get('st')}, {e.get('why')}"
+        by[k] = by.get(k, 0.0) + h
+    mid = lambda k: sorted(v)[len(v) // 2] if (v := [e[k] for e in idle if e.get(k) is not None]) else None   # noqa: E731
+    days = (now - mark["t"]) / 86400
+    return {"days": round(days, 1), "held_h": round(len(rows) * h, 1), "idle_h": round(len(idle) * h, 1),
+            "idle_by": {k: round(v, 1) for k, v in sorted(by.items(), key=lambda x: -x[1])}, "idle_free_ram": mid("ram"),
+            "idle_free_commit": mid("commit"), "last": mark.get("note", ""),
+            "due": days >= REVIEW_DAYS or len(idle) * h >= IDLE_HOURS}
+
+
+def review_text(r: dict) -> str:
+    s = (f"last {r['days']:g} days: jobs held back {r['held_h']:g} h, {r['idle_h']:g} h of it with the CPU under "
+         f"{IDLE_CPU:.0%} busy")
+    if r["idle_by"]:
+        s += (" (" + "; ".join(f"{k}: {v:g} h" for k, v in list(r["idle_by"].items())[:4])
+              + f"); free then, at the median: RAM {r['idle_free_ram']} GB, promised memory {r['idle_free_commit']} GB")
+    return s
+
+
+def status_line() -> str | None:
+    """For a session's start: None until a review is due."""
+    try:
+        r = review() if on() else {"due": False}
+        return (f"machine room review due: {review_text(r)}. Lower the reserve that held idle hours back, or say why not, "
+                "then `dkit room review --done NOTE`") if r["due"] else None
+    except Exception:   # noqa: BLE001 (a status line, never a failure)
+        return None
 
 
 # --- by hand ---------------------------------------------------------------------------------------------------------
@@ -851,6 +936,7 @@ def main(argv: list[str] | None = None) -> int:
     a_may.add_argument("--gb", type=float, default=1.5)
     a_may.add_argument("--class", dest="cls", choices=list(CLASSES))
     a_may.add_argument("--json", action="store_true")
+    sub.add_parser("review").add_argument("--done", default="")
     a_run = sub.add_parser("run")
     a_run.add_argument("--kind", default="build")
     a_run.add_argument("--gb", type=float, default=BUILD_GB)
@@ -861,6 +947,14 @@ def main(argv: list[str] | None = None) -> int:
         ok, why, st = may_start(a.gb, cls=a.cls)
         print(json.dumps({"ok": ok, "why": why, "state": st}) if a.json else ("yes: " if ok else "no: ") + why)
         return 0 if ok else 1
+    if a.op == "review":
+        r = review()
+        print(review_text(r) + ("; a review is due" if r["due"] else ""))
+        if a.done:
+            (room_dir() / "reviewed.json").write_text(json.dumps({"t": time.time(), "note": a.done}), encoding="utf-8")
+            (room_dir() / "held.jsonl").unlink(missing_ok=True)
+            print("recorded; the next period starts now")
+        return 0
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     if not cmd:
         ap.error("run needs a command after --")
