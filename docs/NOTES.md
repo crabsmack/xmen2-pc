@@ -3474,6 +3474,33 @@ written is a model of the chip.
   numbers now say), and if they do, pacing on a high-resolution waitable timer
   (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`), which that rule doesn't touch.
 
+## Drawing slower than the game (GitHub issue #7, 2026-12-22)
+
+- **Found while looking for "5 to 8 fps".** On the timer (`pacing=timer`, the default) every picture was
+  drawn however late it was, so whatever made one picture slow slowed the whole game by the same
+  amount: a present that blocks (vsync forced in the graphics driver while `high_fps` shows several
+  pictures a frame, a display that takes few of them) or a renderer without a graphics card. Only
+  `pacing=display` had a guard (a locked session held presents 260 ms: 4 frames a second).
+- **Not known: whether this is what the two players have.** Their logs say it: `draw p99` / `draw_ms`
+  near or over 16 ms, and since this change the event "drawing holds the game back".
+- **The change** (host_sdl.cpp `s_slow`; presentation only, no game state). When drawing has kept the
+  game behind for two one-second windows running, pictures already a frame late are left out until the
+  game is on time again, at least one picture every 100 ms. One hitch (switching to fullscreen, a
+  driver's pause) still pauses the game rather than fast-forwarding it. It goes back to drawing
+  everything after 5 s without a skip.
+- **Measured** (`tools/slowdraw_check.py`, no window; speed over 600 frames, the first 2 s of it still
+  slow; control = `XMEN2_NO_PICTURE_SKIP=1`):
+
+  | present takes | display | before (control) | now |
+  |---|---|---|---|
+  | as it is | 60 / 240 Hz | | 99.8% / 99.7%, 0 skipped |
+  | 40 ms | 60 Hz | 37.6% | 88.7% |
+  | 150 ms | 60 Hz | 10.8% | 82.8% |
+  | 17 ms | 240 Hz | 20.9% | 85.9% |
+  | 150 ms | 240 Hz | 2.7% | 83.1% |
+
+- **Not checked:** a real blocking driver in a window, and an online session with one such seat.
+
 ## Quick saves and rewind (2026-11-25)
 
 - **What.** A played run of XMen2Native: F5 saves to a slot, F7 loads it, F6 picks the next of 4;

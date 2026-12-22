@@ -71,13 +71,13 @@ struct Hist {   /* ms in 0.1 ms bins to 100 ms; max exact */
 };
 
 struct Stats {
-    uint64_t frames, late, lost, stalls;
+    uint64_t frames, late, lost, stalls, skipped;
     double held_ms, worst_ms;
     uint64_t worst_frame;
     Hist logic, draw, over;
     void reset()
     {
-        frames = late = lost = stalls = worst_frame = 0;
+        frames = late = lost = stalls = skipped = worst_frame = 0;
         held_ms = worst_ms = 0;
         logic.reset();
         draw.reset();
@@ -556,6 +556,13 @@ void diag_draw_us(double us)
     s_w.draw.add(s_draw_ms);
 }
 
+void diag_skipped(void)   /* a picture left out: drawing holds the game back (host_sdl.cpp s_slow) */
+{
+    if (!s_on) return;
+    s_tot.skipped++;
+    s_w.skipped++;
+}
+
 void diag_wait_over_us(double us)
 {
     if (!s_on || us < 0) return;
@@ -588,12 +595,12 @@ std::string diag_counters_json(void)
     if (s_audio) audio_get_stats(&st);
     snprintf(b, sizeof b,
              "{\"build\": \"%s\", \"seconds\": %.1f, \"frames\": %llu, \"speed\": %.2f, \"late\": %llu, \"lost\": %llu, "
-             "\"stalls\": %llu, \"held_s\": %.1f, \"logic_ms\": [%.1f, %.1f, %.1f], \"draw_ms\": [%.1f, %.1f, %.1f], "
+             "\"skipped\": %llu, \"stalls\": %llu, \"held_s\": %.1f, \"logic_ms\": [%.1f, %.1f, %.1f], \"draw_ms\": [%.1f, %.1f, %.1f], "
              "\"wait_over_ms\": [%.1f, %.1f, %.1f], \"events\": %llu, \"focus_lost\": %llu, \"minimized\": %llu, "
              "\"device_resets\": %llu, \"sound\": {\"device\": %s, \"underruns\": %u, \"drops\": %u, \"fill_min_ms\": %d, "
              "\"devices_removed\": %llu}, \"worst\": [",
              clean(s_build).c_str(), wall, (unsigned long long)s_tot.frames, speed(s_tot, wall),
-             (unsigned long long)s_tot.late, (unsigned long long)s_tot.lost, (unsigned long long)s_tot.stalls,
+             (unsigned long long)s_tot.late, (unsigned long long)s_tot.lost, (unsigned long long)s_tot.skipped, (unsigned long long)s_tot.stalls,
              s_tot.held_ms / 1000.0, s_tot.logic.pct(0.5), s_tot.logic.pct(0.99), s_tot.logic.max, s_tot.draw.pct(0.5),
              s_tot.draw.pct(0.99), s_tot.draw.max, s_tot.over.pct(0.5), s_tot.over.pct(0.99), s_tot.over.max,
              (unsigned long long)s_events, (unsigned long long)s_focus_lost, (unsigned long long)s_minimized,

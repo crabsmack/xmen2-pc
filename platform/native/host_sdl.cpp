@@ -909,6 +909,66 @@ static void ptrace_row(uint64_t pre, uint64_t post)
 
 static void draw_inner(const uint32_t *fb, int stride, int w, int h);
 
+/* Drawing slower than the game (GitHub issue #7, "5 to 8 fps"): a present that blocks (vsync forced in
+   the graphics driver with several pictures a frame, a display that takes few of them) or a renderer
+   without a GPU held the whole game back to its rate, because every picture was drawn however late it
+   was. When drawing has kept the game behind for two seconds running, pictures already late are left out
+   and the game keeps its speed, at least one picture every 100 ms. One hitch is not that: the game then
+   waits it out, as before. Timer pacing only (pacing=display has its own guard, host_present_refresh).
+   Testing: XMEN2_DRAW_SLOW_TEST=MS makes each picture take MS longer; XMEN2_NO_PICTURE_SKIP=1 turns
+   this off (the control). */
+static struct {
+    uint64_t t0, until, ended;          /* the window's start; on until; when the last picture was drawn */
+    double content, drawing, blocked;   /* ticks: game time shown and time drawing in the window; drawing since on time */
+    int behind;                         /* windows in a row that drawing held back */
+    unsigned skipped;                   /* pictures left out in the window */
+    bool on;
+} s_slow;
+
+static void slow_tick(double content)   /* a picture's time has come: `content` ticks of game since the last one */
+{
+    static const bool off = getenv("XMEN2_NO_PICTURE_SKIP") != nullptr;
+    uint64_t now = SDL_GetPerformanceCounter();
+    double f = (double)SDL_GetPerformanceFrequency(), wall = (double)(now - s_slow.t0);
+    if (off) return;
+    if (content > 0 && content < f) s_slow.content += content;
+    if (s_slow.t0 && wall < f) return;
+    if (s_slow.t0) {
+        s_slow.behind = s_slow.content < 0.9 * wall && s_slow.drawing > 0.5 * wall ? s_slow.behind + 1 : 0;
+        if (s_slow.behind >= 2 || (s_slow.on && s_slow.skipped)) {
+            if (!s_slow.on)
+                diag_event("drawing holds the game back (%.0f%% of its time, speed %.0f%%): late pictures are left out",
+                           100 * s_slow.drawing / wall, 100 * s_slow.content / wall);
+            s_slow.on = true;
+            s_slow.until = now + (uint64_t)(5 * f);
+        } else if (s_slow.on && now > s_slow.until) {
+            s_slow.on = false;
+            diag_event("drawing keeps up again: every picture is drawn");
+        }
+    }
+    s_slow.t0 = now;
+    s_slow.content = s_slow.drawing = 0;
+    s_slow.skipped = 0;
+}
+
+static bool slow_skip(double late)   /* the picture is `late` ticks past its time: leave it out? */
+{
+    if (late < s_period) { s_slow.blocked = 0; return false; }
+    if (!s_slow.on || s_slow.blocked < late / 2) return false;
+    if ((double)(SDL_GetPerformanceCounter() - s_slow.ended) > 0.1 * (double)SDL_GetPerformanceFrequency()) return false;
+    s_slow.skipped++;
+    diag_skipped();
+    return true;
+}
+
+/* how far a late clock moves instead of hurrying: all of it past 4 NTSC frames; while pictures are left
+   out, not the part drawing took (up to half a second), which the game makes up */
+static double slow_shift(double late)
+{
+    if (s_slow.on) late -= std::min(s_slow.blocked, 0.5 * (double)SDL_GetPerformanceFrequency());
+    return late > 4 * s_period ? late : 0;
+}
+
 static void draw(const uint32_t *fb, int stride, int w, int h)
 {
     if (s_rebuild || s_draw_fails >= 30) {
@@ -926,7 +986,10 @@ static void draw(const uint32_t *fb, int stride, int w, int h)
     if (!s_ren || !s_tex) return;
     uint64_t t0 = SDL_GetPerformanceCounter();
     draw_inner(fb, stride, w, h);
-    diag_draw_us((double)(SDL_GetPerformanceCounter() - t0) * 1e6 / (double)SDL_GetPerformanceFrequency());
+    s_slow.ended = SDL_GetPerformanceCounter();
+    s_slow.drawing += (double)(s_slow.ended - t0);
+    s_slow.blocked += (double)(s_slow.ended - t0);
+    diag_draw_us((double)(s_slow.ended - t0) * 1e6 / (double)SDL_GetPerformanceFrequency());
 }
 
 static void draw_inner(const uint32_t *fb, int stride, int w, int h)
@@ -1025,6 +1088,8 @@ static void draw_inner(const uint32_t *fb, int stride, int w, int h)
             q = *e == ',' ? e + 1 : e;
         }
     }
+    static const char *slow_test = getenv("XMEN2_DRAW_SLOW_TEST");   /* testing: a present that blocks (s_slow) */
+    if (slow_test) SDL_Delay((Uint32)atoi(slow_test));
     uint64_t pre = s_ptrace ? SDL_GetPerformanceCounter() : 0;
     SDL_RenderPresent(s_ren);
     if (s_ptrace) ptrace_row(pre, SDL_GetPerformanceCounter());
@@ -1052,7 +1117,11 @@ void host_present_at(const uint32_t *fb, int stride, int w, int h, double t_us)
     double now = (double)SDL_GetPerformanceCounter();
     if (!s_at_started) { s_at_base = now - t_us * f / 1e6; s_at_started = true; }
     double due = s_at_base + t_us * f / 1e6;
-    if (now > due + 4 * s_period) s_at_base += now - due;
+    static double last_us;
+    slow_tick((t_us - last_us) * f / 1e6);
+    last_us = t_us;
+    s_at_base += slow_shift(now - due);
+    if (slow_skip(now - due)) return;
     pace_wait(due);
     s_content_us = t_us;
     s_due = (uint64_t)due;
@@ -1155,12 +1224,12 @@ void host_present(const uint32_t *fb, int stride, int w, int h)
     static uint64_t shown;   /* pictures this way so far: the content time is one NTSC frame each */
     s_content_us = (double)shown++ * 1e6 * 262.0 * 3420.0 / 53693175.0;
     s_due = s_next;
-    draw(fb, stride, w, h);
+    slow_tick(s_period);
+    if (!slow_skip((double)SDL_GetPerformanceCounter() - (double)s_next)) draw(fb, stride, w, h);
 
     /* pace: one NTSC frame per frame; a late frame does not try to catch up */
     s_next += (uint64_t)s_period;
-    uint64_t now = SDL_GetPerformanceCounter();
-    if (now > s_next + (uint64_t)(4 * s_period)) s_next = now;
+    s_next += (uint64_t)slow_shift((double)SDL_GetPerformanceCounter() - (double)s_next);
     pace_wait((double)s_next);
 }
 
