@@ -3866,7 +3866,8 @@ The same native port as an app, for a controller or the touchscreen. Not release
   the in-game menu in place of the F keys. The menu's aspect line says "from the next screen" while the change waits
   (`ws_wanted`).
 - **Touch** (touch.cpp): player 1's D-pad, A, B, C, Start, rewind and menu, shown while player 1 has no controller
-  (`[touch] show = auto`). Players 3-4 need controllers or online play. The pad's X, Y, Z and Mode
+  (`[touch] show = auto`). The D-pad is in the corner, over player 1's health and lives (the user's ruling, 2026-12-23: touch is the
+  backup for a controller; `HOST_HUD_LEFT` 0.20f in host_game.h raises it clear of them). Players 3-4 need controllers or online play. The pad's X, Y, Z and Mode
   have no buttons: pressed at random on both pads through the whole TAS (9,404 of its six-frame spans) they changed none of its
   57,465 pictures (control: C pressed the same way changed 57,415). `XMEN2_TOUCH_SELFTEST=1` checks it on the PC.
 - **Files** live in the app's own folder (`XMEN2_DATA_DIR`): xmen2.ini, the log, crash reports, and the ROM the player picked
@@ -3878,7 +3879,9 @@ The same native port as an app, for a controller or the touchscreen. Not release
   stopped answering; 13 after it stayed up.
 - **On an ARM phone** (Android 17, 120 Hz, 2026-12-23): the ROM through the file picker, then a stage by touch for a minute. Its playtest
   recording replayed on the PC (`tools/capture.py check`) is the same game: 61 digest rows over 3,679 frames equal. No sound
-  underruns; `logic_ms` 13.8 median, 20.5 p99, with one 1.2 s frame. **Not yet**: the replays there, a controller, online play.
+  underruns; `logic_ms` 13.8 median, 20.5 p99 (its max is the time the app
+  was away: 1.2 and 4.0 s, equal to the log's focus lost to shown again). Home and back mid-stage went on at the same frame.
+  **Not yet**: the replays there, a controller, online play.
 
 ## How the work is ordered (2026-12-22)
 
