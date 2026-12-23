@@ -292,7 +292,7 @@ def fn_table(protos: list[dict], wraps: list[dict]) -> list[str]:
             L.append(f"    {{ 0x{r['function']}u, 0x{r['target']}u, 0x{r['value']}u }},")
     L += ["};",
           "namespace xm {",
-          "static uint32_t s_cur_fn;   /* the C function running (the one whose references apply) */",
+          "uint32_t s_cur_fn;   /* the C function running (the one whose references apply); in the native snapshot */",
           "void fn_enter(uint32_t fn, uint32_t *saved) { *saved = s_cur_fn; s_cur_fn = fn; }",
           "void fn_leave(uint32_t saved) { s_cur_fn = saved; }",
           "uint32_t fn_current(void) { return s_cur_fn; }",

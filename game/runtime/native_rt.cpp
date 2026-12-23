@@ -174,7 +174,7 @@ uint32_t frame_alloc(uint32_t bytes)
 
 }  /* namespace xm */
 
-namespace xm { extern uint32_t g_d0; }   /* bridge.py call_native */
+namespace xm { extern uint32_t g_d0, s_cur_fn; }   /* bridge.py call_native, fn_table */
 
 extern "C" {
 uint8_t  xm_ram_peek8(uint32_t off) { return xm::be_byte(off & 0xFFFFu); }
@@ -229,14 +229,16 @@ extern "C" void xm_native_mem_init(void)
 }
 
 /* Savestates (phase 7 R2, platform/native/state.cpp): the game's memory is the "arena" section: work
-   RAM in its native storage, the store tags that say how each byte is held, the stack region's mark
-   and d0 of stored-pointer calls. */
+   RAM in its native storage, the store tags that say how each byte is held, the stack region's mark,
+   d0 of stored-pointer calls, and which C function runs: a snapshot's own, since the game waits inside
+   one (VDP_WaitVBlank's caller) and goes on in it after a load. */
 extern "C" void xm_mem_state_init(void)
 {
     state_section_range("arena", xm_arena, 0x10000);
     state_section_range("arena", xm_tags, sizeof xm_tags);
     state_section_range("arena", &xm::s_sp, sizeof xm::s_sp);
     state_section_range("arena", &xm::g_d0, sizeof xm::g_d0);
+    state_section_range("arena", &xm::s_cur_fn, sizeof xm::s_cur_fn);
     /* phase 7 R5: players 3-4's region (the part xmen2_players34.h lays out: XM_REGION_USED) */
     extern uint8_t xm_region[0x10000];
     state_section_range("players34", xm_region, 0x2000);

@@ -3690,6 +3690,12 @@ How much runs at once came from fixed numbers: the threads less two, 24, 20, 8, 
   control), the stretch is zeros. rewindcheck with `XMEN2_REWIND_SOUND=reversed`: 12/12 as the
   reference (the game's state and sound counters don't move). Played windows (dummy audio driver,
   240 Hz display, a 300-frame rewind): both settings 300 steps, mismatch 0, no device underruns.
+- **Which C function runs is in the snapshot too (2026-12-23).** The game waits for the V-blank inside one
+  (VDP_WaitVBlank's caller), and the function-address table looks references up by it (`xm::fn_value`, fatal on
+  a pair the original never had). It was left out: after a load the caller went on under the name of whatever
+  ran at the load. No player could meet it: of the 15 functions that wait themselves, the two that take a
+  function's address (Cerebro_Run, Cerebro_PlayIntro) do so once, before their first wait. Found by listing
+  every static of the link map against the sections; the other 1,000 or so are the host's, scratch or constant.
 - **Not checked.** A person pressing the keys and a real controller's trigger; how the rewind looks
   and sounds (silent or backwards) at a live, unlocked display; pacing=display during a rewind
   (the same clock base, unmeasured); a rewind across a high_fps or widescreen toggle; Linux played.
