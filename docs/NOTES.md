@@ -3847,8 +3847,8 @@ Another port's release found the same shape first.
 
 ## Android (2026-12-23)
 
-The same native port as an app, for a controller or the touchscreen. Not released; the package name
-(`io.github.crabsmack.xmen2`) is provisional until the first release.
+The same native port as an app, for a controller or the touchscreen. Not released. The package name is
+`io.github.crabsmack.xmen2` (the user's ruling, 2026-12-23): never change it, an app under another name is another app.
 
 - **Building.** `tools/android_build.py` builds a command-line program for arm64 (`adb shell`: the replays), with `--app` the APK.
   It fetches SDL2's source by hash and writes the bridges and the export table on the PC (`tools/android_game.py`), handing
@@ -3875,7 +3875,10 @@ The same native port as an app, for a controller or the touchscreen. Not release
 - **Seen so far**, on the emulator only (x86_64, Android 16, a debug build): no ROM and a verified one in the launcher, a stage by
   touch, the menu, quick save and load, the aspect change, home and back (it waited at frame 2821 and went on), back to the
   launcher, quit, one HTTPS request. Of 14 starts one closed by itself 8 s in, while the emulator's own System UI had
-  stopped answering; 13 after it stayed up. **Not yet**: an ARM phone, the replays there, a controller, online play, the file picker.
+  stopped answering; 13 after it stayed up.
+- **On an ARM phone** (Android 17, 120 Hz, 2026-12-23): the ROM through the file picker, then a stage by touch for a minute. Its playtest
+  recording replayed on the PC (`tools/capture.py check`) is the same game: 61 digest rows over 3,679 frames equal. No sound
+  underruns; `logic_ms` 13.8 median, 20.5 p99, with one 1.2 s frame. **Not yet**: the replays there, a controller, online play.
 
 ## How the work is ordered (2026-12-22)
 
