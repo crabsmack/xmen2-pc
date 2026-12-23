@@ -1,5 +1,6 @@
-/* room.cpp - the launcher's waiting room for a join code: see room.h */
+/* room.cpp - the launcher's waiting room for a join code: see room.h (this game's names: online_game.h) */
 #include "room.h"
+#include "online_game.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +35,7 @@ extern "C" {
 
 namespace {
 
-#define MAGIC "XM2ROOM1 "
+#define MAGIC ONLINE_ROOM_MAGIC
 
 double now_s(void)
 {
@@ -53,22 +54,22 @@ void sock_close(sock_t *s)
     *s = SOCK_BAD;
 }
 
-/* XMEN2_ROOM_BIND=127.0.0.1 (the tests): the room's sockets on that address only, and no router or STUN
+/* <prefix>ROOM_BIND=127.0.0.1 (the tests; online_game.h ONLINE_ENV): the room's sockets on that address only, and no router or STUN
    server asked (the code's public address is RNET_HOST_RELAY_ENDPOINT's): on Windows a socket on every
    address of a program copied to a new folder asks the user's desktop about the firewall */
 uint32_t bind_ip(void)
 {
-    const char *b = getenv("XMEN2_ROOM_BIND");
+    const char *b = getenv(ONLINE_ENV("ROOM_BIND"));
     std::vector<JoinAddr> v;
     std::string why;
     return b && *b && joincode_decode(b, 1, &v, &why) ? v[0].ip : INADDR_ANY;
 }
 
-/* the netplay version the room compares; XMEN2_ROOM_VERSION stands in for another build's (the test of
+/* the netplay version the room compares; <prefix>ROOM_VERSION stands in for another build's (the test of
    the refusal) */
 std::string room_version(void)
 {
-    const char *v = getenv("XMEN2_ROOM_VERSION");
+    const char *v = getenv(ONLINE_ENV("ROOM_VERSION"));
     return v && *v ? v : netplay_version();
 }
 
@@ -187,7 +188,7 @@ static void host_finish_discovery(RoomHost *h)
         h->st.how = ps.how;
         h->st.public_ep = ps.endpoint;
         rnet_host_port_release(&h->hp);   /* the socket goes; a router's forwarding stays (its lease, 2 h) */
-    } else {   /* XMEN2_ROOM_BIND */
+    } else {   /* <prefix>ROOM_BIND */
         const char *e = getenv("RNET_HOST_RELAY_ENDPOINT");
         h->st.how = "env";
         h->st.public_ep = e ? e : "";
@@ -402,7 +403,7 @@ void room_join_pump(RoomJoin *j)
         j->last_heard = now;
         if (w[0] == "VER")
             return join_fail(j, "The host's game is another version than yours. Everyone needs the same version of "
-                                "X-Men 2 for PC (the newest is on its GitHub releases page).");
+                                ONLINE_GAME_NAME " (the newest is on its GitHub releases page).");
         if (w[0] == "FULL") return join_fail(j, "That game is full, or it has started already.");
         if (w[0] == "BYE") return join_fail(j, "The host stopped the game.");
         if ((w[0] == "SEAT" && w.size() >= 5) || (w[0] == "GO" && w.size() >= 4)) {

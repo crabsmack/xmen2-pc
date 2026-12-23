@@ -1,19 +1,26 @@
 /* controls.h - the players' controls (controls.cpp): which keys and controller inputs make each of
- * the Genesis pad's 12 buttons, which controller each player has, and the controllers themselves
- * (opened, given to players, unknown ones mapped). The launcher's Controls page edits it, xmen2.ini's
- * [player1]..[player4] keep it, host_sdl.cpp reads the pads through it. Only the inputs change: the
+ * the Genesis pad's buttons (8, or a 6-button game's 12), which controller each player has, and the controllers themselves
+ * (opened, given to players, unknown ones mapped). The launcher's Controls page edits it, the
+ * settings file's [player1], [player2], ... keep it, host_sdl.cpp reads the pads through it. Only the inputs change: the
  * game sees the same pad bits it always did. */
-#ifndef XMEN2_CONTROLS_H
-#define XMEN2_CONTROLS_H
+#pragma once
 
 #include <SDL.h>
 #include <stdint.h>
 #include <string>
 #include <vector>
 
+#include "host_game.h"
+
 /* CB_REWIND is not a pad button: the host's rewind (rewind.cpp), held; its bit is 0 */
-enum CtlButton { CB_UP, CB_DOWN, CB_LEFT, CB_RIGHT, CB_A, CB_B, CB_C, CB_START, CB_X, CB_Y, CB_Z, CB_MODE, CB_REWIND, CB_COUNT };
-enum { CTL_PLAYERS = 4, CTL_SLOTS = 2 };
+enum CtlButton {
+    CB_UP, CB_DOWN, CB_LEFT, CB_RIGHT, CB_A, CB_B, CB_C, CB_START,
+#if HOST_SIX_BUTTONS
+    CB_X, CB_Y, CB_Z, CB_MODE,
+#endif
+    CB_REWIND, CB_COUNT
+};
+enum { CTL_PLAYERS = HOST_PLAYERS, CTL_SLOTS = 2 };
 
 /* a standard controller's input (SDL's game controller layout: positional, south = A) */
 struct PadIn {
@@ -36,7 +43,7 @@ struct PlayerControls {
 extern PlayerControls g_controls[CTL_PLAYERS];
 
 const char *ctl_button_name(int b);   /* "Up", "A", "Start", ... */
-const char *ctl_button_key(int b);    /* xmen2.ini's key: "up", "a", "start", ... */
+const char *ctl_button_key(int b);    /* the settings file's key: "up", "a", "start", ... */
 uint16_t    ctl_button_bit(int b);    /* its GPAD_* bit */
 
 /* settings */
@@ -47,7 +54,7 @@ enum { KEYS_NONE, KEYS_ARROWS, KEYS_WASD, KEYS_CUSTOM };
 std::string controls_keyboard_preset(int p, int preset);   /* the keys of a layout; returns what it moved */
 int         controls_keyboard_layout(int p);  /* which layout p's keys are (KEYS_CUSTOM: none of them) */
 void        controls_pad_defaults(int p);
-void        controls_load(void);              /* xmen2.ini's [playerN] (once; the defaults where there are none) */
+void        controls_load(void);              /* the settings file's [playerN] (once; the defaults where there are none) */
 bool        controls_save(void);              /* [playerN] for each player not at the defaults */
 std::string controls_ini_value(int p, int b);   /* "key:Up, pad:dpup, pad:-lefty" */
 bool        controls_parse(const std::string &text, int keys[CTL_SLOTS], PadIn pads[CTL_SLOTS]);
@@ -85,5 +92,3 @@ void controls_capture_begin(void);             /* the sticks' and triggers' rest
 bool controls_capture_pad(const SDL_Event &e, PadIn *in);
 
 int  controls_selftest(void);   /* host_pad_selftest's part: settings, parsing, binding; failures */
-
-#endif

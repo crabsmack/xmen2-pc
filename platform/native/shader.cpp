@@ -1,4 +1,5 @@
 /* shader.cpp - RetroArch shader presets (.slangp) on the played picture: the shader_preset option.
+ * Off by default, presentation only.
  *
  * librashader (github.com/SnowflakePowered/librashader, MPL-2.0) reads the preset and runs its passes;
  * it is loaded at run time from the library beside the game (librashader.dll / librashader.so, through
@@ -7,7 +8,7 @@
  *
  * Windows, Direct3D 11. SDL 2 hands out its device but neither its textures nor its back buffer, so:
  *   the frame goes into a texture of ours on SDL's device (the w x h of the picture, made again when
- *   the view's size changes: 320 or 400 wide);
+ *   the view's size changes: 320 or 400 wide, 224 or 448 high);
  *   the output is the back buffer's render target view, the one SDL binds for its own draws (a black
  *   fill over the cleared window, flushed, then OMGetRenderTargets);
  *   SDL caches the pipeline state it set (shaders, input layout, blend, samplers), and librashader
@@ -27,7 +28,8 @@
  * A preset that fails to load or a frame that fails: one stderr line, then the plain picture (never a
  * message box in play). Headless runs open no window, so no chain: traces and digests are untouched.
  *
- * Its cost: GPU timestamps around each chain frame, summed up at exit (`[native] shader: ...`).
+ * Its cost: GPU timestamps around each chain frame, summed up at exit (`[native] shader: ...`); its
+ * state for the exit's `[native] picture {...}` line: shader_state(), shader_frames().
  */
 #include "shader.h"
 
@@ -41,7 +43,7 @@
 #include <vector>
 
 #include "host_sdl.h"
-#include "native.h"
+#include "host_game.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -49,11 +51,11 @@
 #include <windows.h>
 #include <d3d11_1.h>
 #define LIBRA_RUNTIME_D3D11
-#define XMEN2_LIBRA_FILE "librashader.dll"
+#define LIBRA_FILE "librashader.dll"
 #else
 #include <SDL_opengl.h>
 #define LIBRA_RUNTIME_OPENGL
-#define XMEN2_LIBRA_FILE "librashader.so"
+#define LIBRA_FILE "librashader.so"
 #endif
 #include "external/librashader/librashader_ld.h"
 
@@ -69,6 +71,7 @@ size_t s_frames;
 int s_fails;                            /* failed frames in a row */
 std::vector<float> s_us;                /* GPU time per timed chain frame */
 uint64_t s_frames_total;
+const char *s_status = "none";          /* for the exit line: none, no library, failed, loaded */
 
 void say_error(const char *what, libra_error_t e)
 {
@@ -101,12 +104,12 @@ bool load_library(void)
     L = librashader_load_instance();
     s_lib_ok = L.instance_loaded;
     if (!s_lib_ok)
-        fprintf(stderr, "[native] shader_preset: " XMEN2_LIBRA_FILE " (ABI %d) not found beside the game: the plain picture\n",
+        fprintf(stderr, "[native] shader_preset: " LIBRA_FILE " (ABI %d) not found beside the game: the plain picture\n",
                 LIBRASHADER_CURRENT_ABI);
     return s_lib_ok;
 }
 
-/* the preset as given, else beside the game (a relative path in xmen2.ini means the game's folder) */
+/* the preset as given, else beside the game (a relative path in the settings file means the game's folder) */
 std::string resolve(const std::string &p)
 {
     if (FILE *f = fopen(p.c_str(), "rb")) { fclose(f); return p; }
@@ -119,7 +122,9 @@ std::string resolve(const std::string &p)
 bool open_common(std::string *path)
 {
     std::string want = options_shader_preset();
-    if (want.empty() || !load_library()) return false;
+    if (want.empty()) return false;
+    if (!load_library()) { s_status = "no library"; return false; }
+    s_status = "failed";   /* until a chain is made */
     static bool exit_hook;
     if (!exit_hook) { exit_hook = true; atexit(summary); }
     *path = resolve(want);
@@ -131,6 +136,9 @@ bool open_common(std::string *path)
 bool chain_loaded(void);
 
 }  // namespace
+
+const char *shader_state(void) { return chain_loaded() ? (s_on ? "on" : "toggled off") : s_status; }
+uint64_t shader_frames(void) { return s_frames_total; }
 
 void shader_toggle(void)
 {

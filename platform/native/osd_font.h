@@ -1,8 +1,7 @@
 /* osd_font.h - the 8x8 font of the hotkey messages (host_sdl.cpp): U+0020..U+007E, one byte a row,
  * bit 0 the leftmost pixel. From font8x8_basic (Daniel Hepper, after Marcel Sondaar's IBM VGA
  * fonts), public domain. */
-#ifndef XMEN2_OSD_FONT_H
-#define XMEN2_OSD_FONT_H
+#pragma once
 
 #include <stdint.h>
 
@@ -103,5 +102,3 @@ static const uint8_t k_osd_font[95][8] = {
     { 0x07, 0x0C, 0x0C, 0x38, 0x0C, 0x0C, 0x07, 0x00 },   /* } */
     { 0x6E, 0x3B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },   /* ~ */
 };
-
-#endif /* XMEN2_OSD_FONT_H */

@@ -1,8 +1,8 @@
 /* http.h - HTTPS requests for the RetroAchievements client (achievements.cpp, launcher.cpp): the
  * system's own HTTPS, WinHTTP on Windows and libcurl loaded at run time on Linux, so the program
  * needs nothing new to start and a system without libcurl plays without achievements. */
-#ifndef XMEN2_HTTP_H
-#define XMEN2_HTTP_H
+#ifndef DK_HTTP_H
+#define DK_HTTP_H
 
 #include <functional>
 #include <string>

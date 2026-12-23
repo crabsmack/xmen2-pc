@@ -1,7 +1,7 @@
 /* joincode.h - the launcher's join codes (launcher.cpp, room.cpp): the host's addresses in one code a player
- * can paste, with no server anywhere (P7-multiplayer.md R8: "No lobby server").
+ * can paste, with no server anywhere ("No lobby server").
  *
- *   XM2-5AB3-K9QF-M2PX-TV7     (a public address and a home network's, port 7000)
+ *   XYZ-5AB3-K9QF-M2PX-TV7     (a public address and a home network's, port 7000; this game's prefix)
  *
  * Crockford base32 (no I, L, O, U; read case-blind, O as 0 and I/L as 1, dashes and spaces ignored) of:
  *   byte 0      0x20 (format 1) | 0x10 port 7000 for all | 0x08 a port per address | n-1 (n = 1..4 addresses)
@@ -11,7 +11,8 @@
  *   n addresses in their forms
  *   CRC-8       (polynomial 0x07) of everything before it; the spare bits of the last character are 0:
  *               a mistyped code is refused, not tried
- * The "XM2" in front is a label: the payload's first character is 4-7, never X.
+ * The prefix in front (online_game.h ONLINE_CODE_PREFIX) is a label: the payload's first character is 4-7,
+ * never a letter.
  */
 #pragma once
 #include <stdint.h>

@@ -1,8 +1,11 @@
-/* joincode.cpp - join codes: see joincode.h */
+/* joincode.cpp - join codes: see joincode.h (this game's names: online_game.h) */
 #include "joincode.h"
+#include "online_game.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
+#include <string.h>
 
 namespace {
 
@@ -85,7 +88,7 @@ std::string joincode_encode(const std::vector<JoinAddr> &addrs)
         while (bits >= 5) { chars += k_alpha[(acc >> (bits - 5)) & 31]; bits -= 5; }
     }
     if (bits) chars += k_alpha[(acc << (5 - bits)) & 31];
-    std::string out = "XM2";
+    std::string out = ONLINE_CODE_PREFIX;
     for (size_t i = 0; i < chars.size(); i++) {
         if (i % 4 == 0) out += '-';
         out += chars[i];
@@ -109,7 +112,10 @@ bool joincode_decode(const std::string &text, uint16_t default_port, std::vector
     std::string c;
     for (char ch : t)
         if (ch != '-') c += ch;
-    if (c.size() >= 3 && (c[0] == 'X' || c[0] == 'x') && (c[1] == 'M' || c[1] == 'm') && c[2] == '2') c.erase(0, 3);
+    const size_t np = strlen(ONLINE_CODE_PREFIX);   /* the label in front, any case */
+    bool label = c.size() >= np;
+    for (size_t k = 0; label && k < np; k++) label = toupper((unsigned char)c[k]) == ONLINE_CODE_PREFIX[k];
+    if (label) c.erase(0, np);
     std::vector<uint8_t> b;
     uint32_t acc = 0;
     int bits = 0;

@@ -1,10 +1,10 @@
-/* achievements.cpp - RetroAchievements in casual mode (NOTES "Achievements").
+/* achievements.cpp - RetroAchievements in casual mode. The game's names: achievements_game.h.
  *
  * The client is rcheevos's rc_client (vendored, platform/native/external/rcheevos), on the game's
  * existing set for the Mega Drive cartridge, unchanged. RetroAchievements welcomes recomp and decomp
  * ports in casual mode with no approval: casual (softcore) only, never hardcore unlocks; the original
- * game's set as it is; and a User-Agent naming the program, "xmen2-pc/1.7.0 (Windows 11)" (with
- * rcheevos's own clause after it). Hardcore is switched off before anything is sent and never on.
+ * game's set as it is; and a User-Agent naming the program, "NAME/1.4 (Windows 11)" (with rcheevos's
+ * own clause after it). Hardcore is switched off before anything is sent and never on.
  *
  * Casual mode is the one that allows savestates, rewind, cheats and slowdown, so every option of the
  * port, quick saves and rewind stay as they are with achievements on. Each seat of an online game has
@@ -14,12 +14,13 @@
  * $0000-$FFFF in the layout of the emulators its sets are made on (Genesis Plus GX's work_ram, which
  * keeps each 16-bit word in host order: the 68000's byte at A is at A^1 there, libretro.c
  * retro_get_memory_data; rcheevos consoleinfo.c maps no swap of its own). The port's RAM is native
- * storage, so each frame the conditions read the 68000 image the sync rows are made from (export.cpp
- * xm_export_ram) at A^1. Cartridge RAM ($10000-) reads nothing: the cartridge has none.
+ * storage, so each frame the conditions read the 68000 image the sync rows are made from
+ * (ach_game_ram) at A^1, exported once per frame at the first read. Cartridge RAM ($10000-) reads
+ * nothing: the cartridge has none.
  *
- * When: once per frame shown (main.cpp plat_frame_end: not a rollback's replay, not the probe's first
- * pass), after the frame's logic, as an emulator does after each frame it runs. Requests go out on
- * threads of their own (http.cpp); their answers are handed to rc_client on the game's thread here.
+ * When: once per frame shown (after the frame's logic, as an emulator does after each frame it runs;
+ * not a rollback's replay). Requests go out on threads of their own (http.cpp); their answers are
+ * handed to rc_client on the game's thread here.
  *
  * Online, a frame shown can be a guess: a tick runs on a predicted pad for a seat whose input hasn't
  * come, and a rollback runs it again when the real one differs. So online the conditions read only
@@ -29,50 +30,48 @@
  * rollback driver's confirmed watermark: every seat's digest agreed through it), its frames go through
  * rc_client in order, from the kept images, and are dropped. rc_client itself is never rolled back.
  * What the session never confirms (past its last confirmed tick at exit) is never read. Offline
- * nothing of this runs. Tests (XMEN2_RA_FAKE only): XMEN2_RA_NET_LIVE=1, the old rule (each frame as
- * it is shown, guesses included: the control); XMEN2_RA_NET_PLANT=1, the pads each frame's tick ran
+ * nothing of this runs. Tests (<PREFIX>RA_FAKE only): <PREFIX>RA_NET_LIVE=1, the old rule (each frame as
+ * it is shown, guesses included: the control); <PREFIX>RA_NET_PLANT=1, the pads each frame's tick ran
  * with readable at RetroAchievements' $10000 (cartridge RAM, which the cartridge doesn't have), 2 bytes
- * a seat, big-endian: a condition only a mispredicted pad can make true. XMEN2_RA_NET_HASH_UPTO=F: the
+ * a seat, big-endian: a condition only a mispredicted pad can make true. <PREFIX>RA_NET_HASH_UPTO=F: the
  * summary's hash covers the frames read up to runner frame F (so two seats can be compared).
  *
- * Signing in: the launcher's Achievements tab, with the password once; xmen2.ini's [achievements]
- * keeps the name and the token RetroAchievements gives back (never the password).
+ * Signing in: the launcher's Achievements tab, with the password once; the settings file's
+ * [achievements] keeps the name and the token RetroAchievements gives back (never the password).
  *
- * Testing: XMEN2_RA_FAKE=DIR answers every request from DIR/<r>.json (r = the request's `r=`),
- * logs them to DIR/requests.log, and lets a headless run sign in (tools/achievecheck.py). Unlocks
- * are logged as `[achievements] unlocked <id> "<title>" at frame F`. XMEN2_CAPTURE_NOTICES=1: a
- * headless run queues its notices as a played one does, and XMEN2_CAPTURE draws them into the
- * capture (capture.cpp, host_sdl.cpp host_notice_into), timed in frames.
- *
- * Warning entries: RetroAchievements' sets can carry entries from id 101000001 up ("Warning: Unknown
- * Emulator", condition 1=1.300.). rc_client never awards them but raises their trigger event, so a
- * client announcing every trigger shows "ACHIEVEMENT UNLOCKED (0)" seconds into every session. They
- * are logged (`set warning <id>`), never announced or counted.
- *
- * Badges (as RetroArch shows them): when the set loads, each achievement's badge (RetroAchievements'
- * media server, a 64x64 PNG) is fetched once into achievements/<badge>.png beside the program, one
- * request a second on a thread of its own (a later session reads the cache), and the unlock's notice
- * shows it at its left at 32x32 game pixels. Not cached (yet): the notice without it. The test server
- * serves DIR/badges/<badge>.png and never the network.
+ * Testing: <PREFIX>RA_FAKE=DIR answers every request from DIR/<r>.json (r = the request's `r=`), logs them
+ * to DIR/requests.log (secrets masked), and lets a headless run sign in (tools/achievecheck.py).
+ * Unlocks are logged as `[achievements] unlocked <id> "<title>" at frame F`. <PREFIX>RA_USER / <PREFIX>RA_TOKEN
+ * sign in a run that has no settings file (netplay's seats); <PREFIX>RA_SKIP_RESTORE=1 is the save/rewind
+ * negative control; <PREFIX>RA_HOST points rc_client at another server.
  */
 #include "achievements.h"
 
 #include <algorithm>
-#include <atomic>
+#include <chrono>
 #include <deque>
-#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <thread>
-#include <chrono>
 
-#include "diag.h"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/utsname.h>
+#endif
+
+#include "achievements_game.h"
 #include "host_sdl.h"
 #include "http.h"
-#include "native.h"
 
 extern "C" {
 #include "rc_client.h"
@@ -80,14 +79,15 @@ extern "C" {
 #include "rhash/md5.h"
 }
 
-/* the badges' PNGs (stb_image v2.30, MIT or public domain, vendored in external/stb) */
+/* the badges' PNGs (stb_image v2.30, public domain / MIT, vendored in external/stb) */
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #define STBI_FAILURE_USERMSG
 #include "stb_image.h"
 
-extern "C" void xm_export_ram(uint8_t ram[0x10000]);
+#include <atomic>
+#include <filesystem>
 
 namespace {
 
@@ -99,15 +99,15 @@ uint64_t s_frame;
 uint8_t s_ram[0x10000];
 bool s_ram_valid;
 const uint8_t *s_ext;          /* online: a confirmed frame's kept RAM image the reads come from (nullptr: this frame's) */
-const uint8_t *s_plant_rows;   /* XMEN2_RA_NET_PLANT: the pads region at $10000 (nullptr: not readable) */
+const uint8_t *s_plant_rows;   /* <PREFIX>RA_NET_PLANT: the pads region at $10000 (nullptr: not readable) */
 constexpr uint32_t kPlantAddr = 0x10000u, kPlantSize = 8;
 
-/* the notices on screen: a played run's, or a headless run's drawn into its capture (XMEN2_CAPTURE_NOTICES=1,
-   host_sdl.cpp host_notice_into: footage of a real unlock against the test server) */
+/* the notices on screen: a played run's, or a replay's drawn into its capture (<PREFIX>CAPTURE_NOTICES=1,
+   host_sdl.cpp host_notice_into: e.g. release-video footage of a real unlock against the test server) */
 bool notices_on(void)
 {
     static const int capture = [] {
-        const char *e = getenv("XMEN2_CAPTURE_NOTICES");
+        const char *e = getenv(ACH_ENV("CAPTURE_NOTICES"));
         return e && *e && strcmp(e, "0") ? 1 : 0;
     }();
     return s_played || capture;
@@ -122,18 +122,32 @@ std::atomic<int> c_badges_fetched{ 0 }, c_badges_failed{ 0 }, c_badges_cached{ 0
 int c_badges_shown;
 const char *s_stage = "off";
 
+const char *env(const char *name) { return getenv(name); }
+
 void say(const char *l1, const char *l2 = nullptr, const char *l3 = nullptr)
 {
-    fprintf(stderr, "[achievements] %s%s%s%s%s\n", l1, l2 ? ": " : "", l2 ? l2 : "", l3 ? " - " : "", l3 ? l3 : "");
+    fprintf(stderr, ACH_LOG_TAG " %s%s%s%s%s\n", l1, l2 ? ": " : "", l2 ? l2 : "", l3 ? " - " : "", l3 ? l3 : "");
     if (!notices_on()) return;
     const char *lines[3] = { l1, l2, l3 };
     host_notice(lines, l3 ? 3 : l2 ? 2 : 1, 4000);
 }
 
-std::string ini_path_comment(void)
+const char *ini_comment(void)
 {
     return "RetroAchievements (casual mode): the launcher's Achievements tab signs in and out; the token is "
            "RetroAchievements' own, never your password";
+}
+
+std::string clean(const std::string &s)   /* one printable ASCII line */
+{
+    std::string o;
+    for (char c : s) {
+        if (c == '\r' || c == '\n') break;
+        o += (c >= 0x20 && c < 0x7F) ? c : '?';
+    }
+    while (!o.empty() && o.back() == ' ') o.pop_back();
+    size_t a = o.find_first_not_of(' ');
+    return a == std::string::npos ? std::string() : o.substr(a);
 }
 
 /* ---- memory ------------------------------------------------------------------------------------ */
@@ -141,11 +155,17 @@ std::string ini_path_comment(void)
 uint32_t RC_CCONV read_memory(uint32_t address, uint8_t *buffer, uint32_t n, rc_client_t *)
 {
     if (!s_ext && !s_ram_valid) {
-        xm_export_ram(s_ram);
+        ach_game_ram(s_ram);
         s_ram_valid = true;
     }
     const uint8_t *ram = s_ext ? s_ext : s_ram;
     c_reads++;
+    /* <PREFIX>RA_LAYOUT_PLANT=1 (achievecheck.py's plant): the 68000's own byte order, the layout the sets were
+       NOT made on, so the check's byte-order control is seen to catch it */
+    static const uint32_t swap = [] {
+        const char *p = getenv(ACH_ENV("RA_LAYOUT_PLANT"));
+        return p && *p && strcmp(p, "0") ? 0u : 1u;
+    }();
     uint32_t i = 0;
     for (; i < n; i++) {
         uint32_t a = address + i;
@@ -154,7 +174,7 @@ uint32_t RC_CCONV read_memory(uint32_t address, uint8_t *buffer, uint32_t n, rc_
             continue;
         }
         if (a >= 0x10000u) break;   /* cartridge RAM: none */
-        buffer[i] = ram[a ^ 1u];
+        buffer[i] = ram[a ^ swap];
     }
     return i;
 }
@@ -261,30 +281,19 @@ void pump(void)
 
 void RC_CCONV log_message(const char *message, const rc_client_t *)
 {
-    fprintf(stderr, "[achievements] rcheevos: %s\n", message);
+    fprintf(stderr, ACH_LOG_TAG " rcheevos: %s\n", message);
 }
 
 /* ---- badges ------------------------------------------------------------------------------------- */
-/* Each achievement's badge, fetched once when the set loads into achievements/<badge>.png beside the
-   program, one request a second on a thread of its own; shown with the unlock at 32x32 game pixels, the
-   height of the notice's three lines. The test server (XMEN2_RA_FAKE) serves DIR/badges/<badge>.png and
-   never the network. */
+/* Each achievement's badge (RetroAchievements' media server, 64x64 PNG; the user, 2026-12-13: "show the
+   achievement images when you get achievements, like how RetroArch does it"): fetched once, when the set
+   loads, into achievements/<badge>.png beside the program, one request a second on a thread of its own (a
+   later session reads the cache); shown with the unlock at 32x32 game pixels, the height of the notice's
+   three lines. The test server (<PREFIX>RA_FAKE) serves DIR/badges/<badge>.png and never the network. */
 std::string badge_dir(void) { return options_exe_dir() + "/achievements"; }
 std::string badge_path(const std::string &name) { return badge_dir() + "/" + name + ".png"; }
 
 bool is_png(const std::string &b) { return b.size() > 8 && !memcmp(b.data(), "\x89PNG\r\n\x1a\n", 8); }
-
-std::string read_file(const std::string &path)
-{
-    std::string body;
-    if (FILE *f = fopen(path.c_str(), "rb")) {
-        char buf[4096];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0) body.append(buf, n);
-        fclose(f);
-    }
-    return body;
-}
 
 void fetch_badges(std::vector<std::pair<std::string, std::string>> want, bool fake, std::string fake_dir, std::string ua)
 {
@@ -295,9 +304,14 @@ void fetch_badges(std::vector<std::pair<std::string, std::string>> want, bool fa
         const std::string dest = badge_path(w.first);
         if (std::filesystem::exists(std::filesystem::u8path(dest), ec)) { c_badges_cached++; continue; }
         std::string body;
-        if (fake)
-            body = read_file(fake_dir + "/badges/" + w.first + ".png");
-        else {
+        if (fake) {
+            if (FILE *f = fopen((fake_dir + "/badges/" + w.first + ".png").c_str(), "rb")) {
+                char buf[4096];
+                size_t n;
+                while ((n = fread(buf, 1, sizeof buf, f)) > 0) body.append(buf, n);
+                fclose(f);
+            }
+        } else {
             if (!first) std::this_thread::sleep_for(std::chrono::seconds(1));   /* paced: one a second */
             first = false;
             HttpResult r = http_request(w.second, "", "", ua);
@@ -314,7 +328,7 @@ void fetch_badges(std::vector<std::pair<std::string, std::string>> want, bool fa
         } else
             c_badges_failed++;
     }
-    fprintf(stderr, "[achievements] badges: %d fetched, %d already cached, %d not found\n", c_badges_fetched.load(),
+    fprintf(stderr, ACH_LOG_TAG " badges: %d fetched, %d already cached, %d not found\n", c_badges_fetched.load(),
             c_badges_cached.load(), c_badges_failed.load());
 }
 
@@ -341,7 +355,13 @@ void start_badges(rc_client_t *client)
 std::vector<uint32_t> badge_pixels(const char *name)
 {
     std::vector<uint32_t> out;
-    std::string file = read_file(badge_path(name));
+    std::string file;
+    if (FILE *f = fopen(badge_path(name).c_str(), "rb")) {
+        char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0) file.append(buf, n);
+        fclose(f);
+    }
     int w = 0, h = 0, comp = 0;
     unsigned char *px = file.empty() ? nullptr
                                      : stbi_load_from_memory((const stbi_uc *)file.data(), (int)file.size(), &w, &h, &comp, 4);
@@ -375,21 +395,25 @@ void RC_CCONV on_event(const rc_client_event_t *e, rc_client_t *client)
     char a[64], b[96];
     switch (e->type) {
     case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED:
-        /* a warning entry (101000001 up, the header): no achievement, logged only */
+        /* RetroAchievements' warning entries (101000001 up: "Warning: Unknown Emulator - Hardcore unlocks
+           cannot be earned using this emulator", condition 1=1.300.) are no achievement: rc_client never
+           sends them, but raises the event; announced, every signed-in player saw "ACHIEVEMENT UNLOCKED (0)"
+           5 s into each session (found 2026-12-13 against a real set). Casual mode is the port's
+           anyway: logged only. */
         if (e->achievement->id >= 101000001u) {
-            fprintf(stderr, "[achievements] set warning %u \"%s\" (not announced)\n", (unsigned)e->achievement->id,
+            fprintf(stderr, ACH_LOG_TAG " set warning %u \"%s\" (not announced)\n", (unsigned)e->achievement->id,
                     e->achievement->title);
             break;
         }
         c_unlocks++;
-        fprintf(stderr, "[achievements] unlocked %u \"%s\" at frame %llu\n", (unsigned)e->achievement->id,
+        fprintf(stderr, ACH_LOG_TAG " unlocked %u \"%s\" at frame %llu\n", (unsigned)e->achievement->id,
                 e->achievement->title, (unsigned long long)s_frame);
         snprintf(a, sizeof a, "ACHIEVEMENT UNLOCKED (%u)", (unsigned)e->achievement->points);
         if (notices_on()) {
             const char *lines[3] = { a, e->achievement->title, e->achievement->description };
             std::vector<uint32_t> badge = badge_pixels(e->achievement->badge_name);
             if (!badge.empty()) c_badges_shown++;
-            fprintf(stderr, "[achievements] badge %s: %s\n", e->achievement->badge_name,
+            fprintf(stderr, ACH_LOG_TAG " badge %s: %s\n", e->achievement->badge_name,
                     badge.empty() ? "not cached, the notice without it" : "shown");
             host_notice_image(lines, 3, 5000, badge.empty() ? nullptr : badge.data(), 32, 32);
         }
@@ -422,7 +446,7 @@ void RC_CCONV on_event(const rc_client_event_t *e, rc_client_t *client)
     }
 }
 
-void on_game_loaded(int result, const char *error, rc_client_t *client, void *)
+void RC_CCONV on_game_loaded(int result, const char *error, rc_client_t *client, void *)
 {
     if (result != RC_OK) {
         s_stage = "no set";
@@ -442,7 +466,7 @@ void on_game_loaded(int result, const char *error, rc_client_t *client, void *)
     say("ACHIEVEMENTS", g && g->title ? g->title : "", a);
 }
 
-void on_login(int result, const char *error, rc_client_t *client, void *)
+void RC_CCONV on_login(int result, const char *error, rc_client_t *client, void *)
 {
     if (result != RC_OK) {
         s_stage = "not signed in";
@@ -464,26 +488,48 @@ rc_client_t *new_client(rc_client_server_call_t call)
     rc_client_set_encore_mode_enabled(c, 0);
     rc_client_set_unofficial_enabled(c, 0);
     rc_client_enable_logging(c, RC_CLIENT_LOG_LEVEL_WARN, log_message);
-    if (const char *h = getenv("XMEN2_RA_HOST"); h && *h) rc_client_set_host(c, h);
+    if (const char *h = env(ACH_ENV("RA_HOST")); h && *h) rc_client_set_host(c, h);
     return c;
 }
 
+/* the system as RetroAchievements asks ports to name it: "Windows 11", "Windows 10; Wine",
+   "Linux; Ubuntu 24.04.1 LTS" */
 std::string os_for_agent(void)
 {
-    std::string os = diag_os();
 #ifdef _WIN32
-    /* "Windows 10.0.26100 (Wine ...)": Windows 11 is 10.0 from build 22000 */
-    unsigned maj = 0, min = 0, build = 0;
     std::string s = "Windows";
-    if (sscanf(os.c_str(), "Windows %u.%u.%u", &maj, &min, &build) == 3)
-        s = maj == 10 && build >= 22000 ? "Windows 11" : maj == 10 ? "Windows 10" : "Windows " + std::to_string(maj);
-    if (os.find("(Wine") != std::string::npos) s += "; Wine";
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    typedef LONG(WINAPI * RtlGetVersion_t)(OSVERSIONINFOW *);
+    if (auto rgv = nt ? (RtlGetVersion_t)(void *)GetProcAddress(nt, "RtlGetVersion") : nullptr) {
+        OSVERSIONINFOW v = {};
+        v.dwOSVersionInfoSize = sizeof v;
+        if (rgv(&v) == 0)   /* Windows 11 is 10.0 from build 22000 */
+            s = v.dwMajorVersion == 10 && v.dwBuildNumber >= 22000 ? "Windows 11"
+                : v.dwMajorVersion == 10                          ? "Windows 10"
+                                                                  : "Windows " + std::to_string(v.dwMajorVersion);
+    }
+    if (nt && GetProcAddress(nt, "wine_get_version")) s += "; Wine";   /* Proton, a Steam Deck */
     return s;
 #else
-    size_t c = os.find(", ");   /* "Ubuntu 24.04.1 LTS, Linux 6.8.0 x86_64" */
-    return "Linux; " + (c == std::string::npos ? os : os.substr(0, c));
+    std::string s;
+    if (FILE *f = fopen("/etc/os-release", "r")) {
+        char line[256];
+        while (fgets(line, sizeof line, f))
+            if (!strncmp(line, "PRETTY_NAME=", 12)) {
+                std::string v = line + 12;
+                v.erase(std::remove(v.begin(), v.end(), '"'), v.end());
+                s = clean(v);
+            }
+        fclose(f);
+    }
+    if (s.empty()) {
+        struct utsname u;
+        if (uname(&u) == 0) s = clean(u.sysname);
+    }
+    return "Linux" + (s.empty() ? std::string() : "; " + s);
 #endif
 }
+
 
 void at_exit(void)
 {
@@ -492,6 +538,15 @@ void at_exit(void)
     auto t0 = std::chrono::steady_clock::now();
     while (http_in_flight() > 0 && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3))
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    fprintf(stderr, ACH_LOG_TAG " counters %s\n", achievements_counters_json().c_str());
+    fflush(stderr);
+}
+
+void read_fake(void)
+{
+    const char *fake = env(ACH_ENV("RA_FAKE"));
+    s_fake = fake && *fake;
+    if (s_fake) s_fake_dir = fake;
 }
 
 /* ---- online: the conditions on confirmed ticks only ----------------------------------------------- */
@@ -555,7 +610,7 @@ void keep(uint64_t frame)
         s_spare.pop_back();
     }
     f.ram.resize(0x10000);
-    xm_export_ram(f.ram.data());
+    ach_game_ram(f.ram.data());
     memcpy(f.rows, gn.rows, sizeof f.rows);
     s_net.back().fr.push_back(std::move(f));
     if (++gn.held > gn.peak) gn.peak = gn.held;
@@ -605,6 +660,22 @@ uint64_t net_unconfirmed(void)
 
 /* ---- the game's side ---------------------------------------------------------------------------- */
 
+std::string program_version(void)
+{
+    static std::string v = [] {
+        FILE *f = fopen((options_exe_dir() + "/build.txt").c_str(), "r");
+        if (!f) return std::string();
+        char line[256] = "";
+        if (!fgets(line, sizeof line, f)) line[0] = 0;
+        fclose(f);
+        std::string b = clean(line), w = b.substr(0, b.find(' '));
+        if (w == "dev") return std::string();
+        if (!w.empty() && (w[0] == 'v' || w[0] == 'V')) w = w.substr(1);
+        return w;
+    }();
+    return v;
+}
+
 void achievements_rom(const uint8_t *rom, size_t n)
 {
     md5_state_t st;
@@ -619,15 +690,12 @@ void achievements_rom(const uint8_t *rom, size_t n)
 
 std::string achievements_user_agent(void)
 {
-    std::string build = diag_build(), ver = build.substr(0, build.find(' '));
-    if (build.rfind("dev build", 0) == 0) ver = "dev";
-    else if (!ver.empty() && ver[0] == 'v') ver = ver.substr(1);
     char clause[64] = "";
     if (rc_client_t *c = rc_client_create(read_memory, server_call_now)) {
         rc_client_get_user_agent_clause(c, clause, sizeof clause);
         rc_client_destroy(c);
     }
-    std::string ua = "xmen2-pc/" + ver + " (" + os_for_agent() + ")";
+    std::string ua = std::string(ACH_AGENT_NAME) + "/" + (program_version().empty() ? std::string("dev") : program_version()) + " (" + os_for_agent() + ")";
     if (clause[0]) ua += std::string(" ") + clause;
     for (char &ch : ua)
         if ((unsigned char)ch < 0x20 || (unsigned char)ch > 0x7E) ch = '?';
@@ -636,16 +704,14 @@ std::string achievements_user_agent(void)
 
 void achievements_init(bool played)
 {
-    const char *fake = getenv("XMEN2_RA_FAKE");
-    s_fake = fake && *fake;
-    if (s_fake) s_fake_dir = fake;
+    read_fake();
     s_played = played;
     if (!played && !s_fake) return;   /* headless runs: never */
     if (!achievements_enabled_ini()) return;
     std::string user = options_ini_get("achievements", "user", ""), token = options_ini_get("achievements", "token", "");
-    if (s_fake && user.empty()) {   /* the test server's sign-in for runs that have no xmen2.ini (netplay's seats) */
-        if (const char *u = getenv("XMEN2_RA_USER")) user = u;
-        if (const char *t = getenv("XMEN2_RA_TOKEN")) token = t;
+    if (s_fake && user.empty()) {   /* the test server's sign-in for runs that have no settings file (netplay's seats) */
+        if (const char *u = env(ACH_ENV("RA_USER"))) user = u;
+        if (const char *t = env(ACH_ENV("RA_TOKEN"))) token = t;
     }
     if (user.empty() || token.empty()) return;
     std::string why;
@@ -659,7 +725,7 @@ void achievements_init(bool played)
     s_client = new_client(server_call);
     if (!s_client) return;
     rc_client_set_event_handler(s_client, on_event);
-    fprintf(stderr, "[achievements] casual mode, ROM %s, as %s\n", s_hash.c_str(), s_ua.c_str());
+    fprintf(stderr, ACH_LOG_TAG " casual mode, ROM %s, as %s\n", s_hash.c_str(), s_ua.c_str());
     s_stage = "signing in";
     rc_client_begin_login_with_token(s_client, user.c_str(), token.c_str(), on_login, nullptr);
     atexit(at_exit);
@@ -692,11 +758,11 @@ void achievements_net_begin(void)
 {
     if (!s_client) return;
     gn.on = true;
-    gn.live = s_fake && getenv("XMEN2_RA_NET_LIVE") && strcmp(getenv("XMEN2_RA_NET_LIVE"), "0");
-    gn.plant = s_fake && getenv("XMEN2_RA_NET_PLANT") && strcmp(getenv("XMEN2_RA_NET_PLANT"), "0");
-    if (const char *u = getenv("XMEN2_RA_NET_HASH_UPTO"); u && *u) gn.hash_upto = strtoull(u, nullptr, 10);
+    gn.live = s_fake && env(ACH_ENV("RA_NET_LIVE")) && strcmp(env(ACH_ENV("RA_NET_LIVE")), "0");
+    gn.plant = s_fake && env(ACH_ENV("RA_NET_PLANT")) && strcmp(env(ACH_ENV("RA_NET_PLANT")), "0");
+    if (const char *u = env(ACH_ENV("RA_NET_HASH_UPTO")); u && *u) gn.hash_upto = strtoull(u, nullptr, 10);
     if (gn.plant) s_plant_rows = gn.rows;
-    fprintf(stderr, "[achievements] online: %s%s\n",
+    fprintf(stderr, ACH_LOG_TAG " online: %s%s\n",
             gn.live ? "LIVE (the control): each frame read as it is shown, a guess or not"
                     : "the conditions on confirmed ticks only (each frame kept as it runs, read once its tick is confirmed)",
             gn.plant ? "; the pads plant at $10000" : "");
@@ -748,7 +814,7 @@ void achievements_net_end(void)
 {
     if (!gn.on) return;
     fprintf(stderr,
-            "[achievements] online: %s, %llu frames read from %llu confirmed ticks (the last tick %lld, frame %llu), %llu "
+            ACH_LOG_TAG " online: %s, %llu frames read from %llu confirmed ticks (the last tick %lld, frame %llu), %llu "
             "replaced by a later run, %llu runs of a tick already read, %llu never confirmed, %llu dropped, peak %llu kept, "
             "%llu before the first tick, hash %016llx over %llu frames\n",
             gn.live ? "live" : "confirmed", (unsigned long long)gn.frames, (unsigned long long)gn.ticks,
@@ -771,7 +837,7 @@ void achievements_restore(const std::vector<uint8_t> &in)
 {
     if (!s_client || !rc_client_is_game_loaded(s_client)) return;
     s_ram_valid = false;
-    static const char *skip = getenv("XMEN2_RA_SKIP_RESTORE");   /* achievecheck.py's negative control */
+    static const char *skip = env(ACH_ENV("RA_SKIP_RESTORE"));   /* achievecheck.py's negative control */
     if (skip && *skip && strcmp(skip, "0")) return;
     if (in.empty()) rc_client_reset(s_client);   /* a state from before the set loaded: from the start */
     else rc_client_deserialize_progress_sized(s_client, in.data(), in.size());
@@ -803,12 +869,12 @@ int achievements_http_selftest(const char *url)
 {
     std::string why;
     if (!http_available(&why)) {
-        fprintf(stderr, "[achievements] http selftest: no HTTPS: %s\n", why.c_str());
+        fprintf(stderr, ACH_LOG_TAG " http selftest: no HTTPS: %s\n", why.c_str());
         return 1;
     }
     std::string ua = achievements_user_agent();
     HttpResult r = http_request(url, "", "", ua);
-    fprintf(stderr, "[achievements] http selftest: %s -> status %d, %zu bytes%s%s (as %s)\n", url, r.status, r.body.size(),
+    fprintf(stderr, ACH_LOG_TAG " http selftest: %s -> status %d, %zu bytes%s%s (as %s)\n", url, r.status, r.body.size(),
             r.error.empty() ? "" : ", ", r.error.c_str(), ua.c_str());
     return r.status >= 200 && r.status < 400 ? 0 : 1;
 }
@@ -831,9 +897,7 @@ static void RC_CCONV on_sign_in(int result, const char *error, rc_client_t *, vo
 
 bool achievements_sign_in(const std::string &user, const std::string &password, AchSignIn *out)
 {
-    const char *fake = getenv("XMEN2_RA_FAKE");
-    s_fake = fake && *fake;
-    if (s_fake) s_fake_dir = fake;
+    read_fake();
     std::string why;
     if (!s_fake && !http_available(&why)) { out->error = why; return false; }
     if (s_ua.empty()) s_ua = achievements_user_agent();
@@ -860,13 +924,12 @@ bool achievements_sign_in(const std::string &user, const std::string &password, 
 
 bool achievements_remember(const AchSignIn &in)
 {
-    return options_ini_write("achievements", {{"enabled", "1"}, {"user", in.user}, {"token", in.token}},
-                             ini_path_comment().c_str());
+    return options_ini_write("achievements", {{"enabled", "1"}, {"user", in.user}, {"token", in.token}}, ini_comment());
 }
 
 void achievements_sign_out(void)
 {
-    options_ini_write("achievements", {{"enabled", achievements_enabled_ini() ? "1" : "0"}}, ini_path_comment().c_str());
+    options_ini_write("achievements", {{"enabled", achievements_enabled_ini() ? "1" : "0"}}, ini_comment());
 }
 
 std::string achievements_signed_in_user(void)
@@ -885,5 +948,5 @@ void achievements_set_enabled_ini(bool on)
         kv.push_back({"user", user});
         kv.push_back({"token", token});
     }
-    options_ini_write("achievements", kv, ini_path_comment().c_str());
+    options_ini_write("achievements", kv, ini_comment());
 }
