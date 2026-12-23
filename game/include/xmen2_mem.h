@@ -329,6 +329,14 @@ struct bptr<void> {
     bptr(void *p) { v = addr(p); }
     operator void *() const { return get(); }
     template <class U> operator U *() const { return (U *)get(); }
+#ifdef __clang__   /* p != 0: either conversion above would do, and clang (Android) won't choose */
+    bool operator==(int null) const { if (null) fatal("pointer == %d", null); return v.get() == 0; }
+    bool operator!=(int null) const { return !(*this == null); }
+    bool operator==(const bptr &o) const { return v.get() == o.v.get(); }
+    bool operator!=(const bptr &o) const { return !(*this == o); }
+    template <class U> bool operator==(U *p) const { return get() == p; }
+    template <class U> bool operator!=(U *p) const { return get() != p; }
+#endif
     bptr &operator=(void *p) { v = addr(p); return *this; }
     bptr &operator=(decltype(nullptr)) { v = 0u; return *this; }
     bptr &operator=(int null) { if (null) fatal("pointer = %d", null); v = 0u; return *this; }   /* p = 0 */

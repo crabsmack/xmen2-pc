@@ -3824,6 +3824,38 @@ Another port's release found the same shape first.
 - Debian 12 (2.36) and Ubuntu 22.04 (2.35) stay out: 22.04's SDL (2.0.20) also lacks what the code
   calls (2.24's).
 
+## Android (2026-12-23)
+
+The same native port as an app, for a controller or the touchscreen. Not released; the package name
+(`io.github.crabsmack.xmen2`) is provisional until the first release.
+
+- **Building.** `tools/android_build.py` builds a command-line program for arm64 (`adb shell`: the replays), with `--app` the APK.
+  It fetches SDL2's source by hash and writes the bridges and the export table on the PC (`tools/android_game.py`), handing
+  their folder to CMake as `XMEN2_BRIDGE_NATIVE`. `XMEN2_ANDROID_APP` makes `libmain.so`; without it, a program. No librashader and no
+  ICE there. `tools/android_release.py` signs; the key and its password are the maintainer's, never in the repository.
+- **Checking.** `tools/android_replay.py RUN...` plays recorded inputs on a phone and on the PC and compares every sync row, the
+  picture's hash every 60 frames and the sound's hash (`--audio-hash`: the chips run headless in the session machine, and
+  the mix goes into the counters' `"audio"`).
+- **What differed from Linux.** No `shm_open` (memfd by syscall); no `backtrace` below API 33 (`_Unwind_Backtrace`);
+  clang finds `pointer != 0` ambiguous on `bptr<void>` (xmen2_mem.h has the comparisons for clang only); plain `char` is unsigned on ARM (`-fsigned-char`: the
+  original's is signed, and `Seg` lists end at -1). `XM_ARENA_BASE` is
+  outside a phone's address space, so the arena lands elsewhere: a TAS state file does not load on a phone.
+- **The window** (host_sdl.cpp, `__ANDROID__`): leaving the app pauses the game with the sound faded, and both clocks start
+  again on return (`clock_reset`), so a pause is never counted as slowness. Back, or the menu button on the picture, opens
+  the in-game menu in place of the F keys. The menu's aspect line says "from the next screen" while the change waits
+  (`ws_wanted`).
+- **Touch** (touch.cpp): player 1's D-pad, A, B, C, Start, rewind and menu, shown while player 1 has no controller
+  (`[touch] show = auto`). Players 3-4 need controllers or online play. The pad's X, Y, Z and Mode
+  have no buttons: pressed at random on both pads through the whole TAS (9,404 of its six-frame spans) they changed none of its
+  57,465 pictures (control: C pressed the same way changed 57,415). `XMEN2_TOUCH_SELFTEST=1` checks it on the PC.
+- **Files** live in the app's own folder (`XMEN2_DATA_DIR`): xmen2.ini, the log, crash reports, and the ROM the player picked
+  (`rom.md`, checked before it replaces the last one).
+- **Online**: the app holds a low-latency Wi-Fi lock during a session.
+- **Seen so far**, on the emulator only (x86_64, Android 16, a debug build): no ROM and a verified one in the launcher, a stage by
+  touch, the menu, quick save and load, the aspect change, home and back (it waited at frame 2821 and went on), back to the
+  launcher, quit, one HTTPS request. Of 14 starts one closed by itself 8 s in, while the emulator's own System UI had
+  stopped answering; 13 after it stayed up. **Not yet**: an ARM phone, the replays there, a controller, online play, the file picker.
+
 ## How the work is ordered (2026-12-22)
 
 Decided after a review of how this project's time was spent. It replaces the older order in the local queue.

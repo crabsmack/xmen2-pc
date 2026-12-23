@@ -27,6 +27,7 @@
  *                        --flip / --flip-scan: a state of a frame before the first flipped one)
  *   --options K=V,...    the enhancement options (phase 6, options.cpp; also xmen2.ini beside the
  *                        runner); --options --json lists them and exits
+ *   --audio-hash         the sound made headless (in the session machine) and hashed: the counters' "audio"
  *   --record-inputs F    (played, netplay too) the pads of every frame, as a replayable input script
  *                        (capture.cpp; also XMEN2_CAPTURE, XMEN2_STEM, XMEN2_SND_LOG there)
  *   --sat-selftest       the negative control of sat_check and the presentation reference (phase 6
@@ -478,6 +479,7 @@ static void report_counters_to(FILE *out)
     std::string host = diag_counters_json();   /* played runs: build, frame timing, sound device (diag.cpp) */
     if (!host.empty()) host = ", \"host\": " + host;
     if (achievements_on()) host += ", \"achievements\": " + achievements_counters_json();
+    host += host_audio_hash_json();   /* --audio-hash */
     /* no dispatch, no interpreter, no stand-ins: the native runner has no 68000 code to miss */
     fprintf(out, "[xmen2] counters {\"dispatch_misses\": 0, \"interp_instructions\": 0, \"stub_hits\": 0, "
                  "\"sync_points\": %llu, \"a7_min\": null, \"stack_low\": %u, \"exported\": %s, \"memory\": %s, "
@@ -1177,7 +1179,7 @@ int main(int argc, char **argv)
 {
     const char *rom = nullptr, *script = nullptr, *present_log = nullptr, *digest = nullptr, *probe_out = ".", *game_rows = nullptr;
     const char *plan = nullptr, *hash_out = nullptr, *states = nullptr, *state_in = nullptr;
-    bool session = false, no_render = false, no_pixels = false, scan_first = false;
+    bool session = false, audio_hash = false, no_render = false, no_pixels = false, scan_first = false;
     int launcher = -1;   /* --launcher 1, --no-launcher 0, else xmen2.ini's [launcher] show */
     uint64_t seed = 0;
     xm_install_crash_trace();   /* a host exception prints where and the stack (crash_win.cpp) */
@@ -1191,6 +1193,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--state-at") && i + 1 < argc) states = argv[++i];
         else if (!strcmp(argv[i], "--state-load") && i + 1 < argc) state_in = argv[++i];
         else if (!strcmp(argv[i], "--fresh-evidence")) {}
+        else if (!strcmp(argv[i], "--audio-hash")) audio_hash = true;
         else if (!strcmp(argv[i], "--no-render")) no_render = true;
         else if (!strcmp(argv[i], "--no-pixels")) no_pixels = true;
         else if (!strcmp(argv[i], "--quit-after") && i + 1 < argc) s_quit_after = strtoull(argv[++i], nullptr, 10);
@@ -1232,7 +1235,11 @@ int main(int argc, char **argv)
         else { fprintf(stderr, "[native] unknown option %s\n", argv[i]); return 2; }
     }
     if (const char *t = getenv("XMEN2_PAD_SELFTEST"); t && *t && strcmp(t, "0")) return host_pad_selftest();   /* host_sdl.cpp */
+    if (const char *t = getenv("XMEN2_TOUCH_SELFTEST"); t && *t && strcmp(t, "0")) return host_touch_selftest();   /* host_sdl.cpp */
     if (const char *t = getenv("XMEN2_REWIND_SELFTEST"); t && *t && strcmp(t, "0")) return rewind_selftest();   /* rewind.cpp */
+#ifdef __ANDROID__   /* no terminal to print on */
+    if (getenv("XMEN2_HTTP_SELFTEST")) diag_log_to_file(options_exe_dir() + "/xmen2.log");
+#endif
     if (const char *t = getenv("XMEN2_HTTP_SELFTEST"); t && *t) return achievements_http_selftest(t);   /* achievements.cpp */
     if (!s_benchmark) {
         /* a double-click's console window: closed (host_sdl.cpp); the log then goes to xmen2.log beside the
@@ -1247,6 +1254,9 @@ int main(int argc, char **argv)
        hands back the ROM and online play's --netplay arguments; the options it set are applied already. */
     if (launcher < 0)
         launcher = !rom && !netplay_enabled() && !script && options_ini_get("launcher", "show", "1") != "0";
+#ifdef __ANDROID__
+    if (!launcher && !rom && find_rom(false).empty()) launcher = 1;   /* nothing to play yet: the launcher asks */
+#endif
     if (launcher && !s_benchmark) {
         static LaunchPlan lp;   /* netplay_arg keeps pointers into its strings */
         if (!launcher_run(rom ? std::string(rom) : find_rom(false), &lp)) return 0;
@@ -1288,6 +1298,10 @@ int main(int argc, char **argv)
     if (s_interactive && !session) {
         session = true;
         seed = (uint64_t)std::chrono::steady_clock::now().time_since_epoch().count();
+    }
+    if (audio_hash) {   /* the chips run in the session machine only */
+        host_audio_hash_on();
+        session = true;
     }
     if (session) {
         machine_set_session(seed);

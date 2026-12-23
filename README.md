@@ -373,6 +373,9 @@ uv run tools/xmen2check.py native-build        # -> build/Release/XMen2Native.ex
 The build doesn't need the `xmen2disasm` submodule (the disassembly; only the recompiler and
 the phase checkers use it). The program it builds is the one the zips call `XMen2.exe` / `xmen2`.
 
+Android (no release yet): `uv run tools/android_build.py --app` builds the APK, with `ANDROID_HOME` naming an SDK that has the
+NDK and CMake the script asks for, and Gradle on the PATH.
+
 Windows: Visual Studio 2022 with the C++ workload. Linux: `build-essential cmake ninja-build
 pkg-config libsdl2-dev`. The rest of `tools/` (the recompiler, the trace harness and the phase
 checkers) is described in [CLAUDE.md](CLAUDE.md) and [docs/NOTES.md](docs/NOTES.md).

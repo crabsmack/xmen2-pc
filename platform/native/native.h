@@ -49,6 +49,17 @@ struct LaunchPlan {
     std::vector<std::string> netplay;    /* --netplay ... arguments, empty for a game on this PC */
 };
 bool        launcher_run(const std::string &rom, LaunchPlan *plan);   /* false: the player quit */
+/* the launcher's look for the Android app's in-game menu (host_sdl.cpp menu_open) */
+struct SDL_Window;
+struct SDL_Renderer;
+union SDL_Event;
+float       launcher_ui_scale(int w, int h);        /* the one size: about 600 lines of the layout high */
+void        launcher_ui_begin(SDL_Window *win, SDL_Renderer *r, float scale);
+void        launcher_ui_event(const SDL_Event &e);
+void        launcher_ui_touch(void);                /* after NewFrame: a finger's drag scrolls */
+void        launcher_ui_end(void);
+int         rewind_slot(bool *used);                /* the quick save slot chosen now, 1-based, and whether it holds a save */
+void        rewind_slot_next(void);                 /* the next one, at once */
 std::string rom_check_path(const char *path);       /* main.cpp: "" if PATH is the game, else why not */
 std::string options_game_text(void);                /* netplay (R10): the game-changing options, k=v,... */
 std::string options_replay_look(const std::string &game);   /* the picture's and sound's a replay takes, less those in `game` */
@@ -61,6 +72,7 @@ bool        netplay_arg(int argc, char **argv, int *i);      /* --netplay ... op
 bool        netplay_enabled(void);
 void        netplay_run(uint64_t frames);           /* never returns: the netplay loop (frames: 0 = played) */
 void        netplay_print_json(void);               /* --netplay --json */
+int         ws_wanted(void);                        /* widescreen.cpp: the view now, or asked for from the next screen */
 int         ws_request_toggle(void);                /* widescreen.cpp: the view it goes to, 1 = 16:9 */
 void        present_reset(void);                    /* present.cpp: high_fps turned on again */
 void        present_jump(uint64_t from, uint64_t to);   /* present.cpp: a played run loaded frame `to`'s state at `from` */

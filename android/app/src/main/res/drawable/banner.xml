@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a stand-in: draw the game's own (the middle 66 of the icon's 108 units are always shown) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#30343C" android:pathData="M0,0 H320 V180 H0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M160,50 L200,90 L160,130 L120,90 Z" />
+</vector>

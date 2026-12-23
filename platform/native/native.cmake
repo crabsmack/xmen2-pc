@@ -6,8 +6,25 @@
 # scheduler, dispatch, generated code or emulated work RAM is compiled in; `xmen2check.py build
 # --native` reads its objects and link map to prove it. Only target-level definitions here:
 # per-source ones would stop /MP (one cl call per file).
-set(XMEN2_NATIVE_BRIDGE_DIR "${CMAKE_BINARY_DIR}/bridge_native")
-add_executable(XMen2Native
+if(XMEN2_NATIVE_ONLY)
+    set(XMEN2_NATIVE_GEN "${XMEN2_BRIDGE_NATIVE}")   # another build's (Android: tools/android_build.py), else this one's
+else()
+    set(XMEN2_NATIVE_GEN "${CMAKE_BINARY_DIR}")
+endif()
+set(XMEN2_NATIVE_BRIDGE_DIR "${XMEN2_NATIVE_GEN}/bridge_native")
+if(XMEN2_ANDROID_APP)
+    add_library(XMen2Native SHARED "${CMAKE_SOURCE_DIR}/platform/native/android_main.cpp"
+                "${CMAKE_SOURCE_DIR}/platform/native/android_host.cpp")
+    # SDLActivity loads libmain.so and calls SDL_main (android_main.cpp), which calls the runner's main
+    set_target_properties(XMen2Native PROPERTIES OUTPUT_NAME main)
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/platform/native/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=xmen2_main")
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/platform/native/android_host.cpp" PROPERTIES COMPILE_DEFINITIONS "XMEN2_ANDROID_APP")
+elseif(ANDROID)   # the command-line replayer: android_host.cpp's stand-ins, no activity there
+    add_executable(XMen2Native "${CMAKE_SOURCE_DIR}/platform/native/android_host.cpp")
+else()
+    add_executable(XMen2Native)
+endif()
+target_sources(XMen2Native PRIVATE
     ${XMEN2_HANDC_SOURCES}
     "${XMEN2_NATIVE_BRIDGE_DIR}/xmen2_bridge.cpp"
     "${CMAKE_SOURCE_DIR}/game/runtime/native_rt.cpp"
@@ -22,6 +39,7 @@ add_executable(XMen2Native
     "${CMAKE_SOURCE_DIR}/platform/native/game_entry.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/host_sdl.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/controls.cpp"
+    "${CMAKE_SOURCE_DIR}/platform/native/touch.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/state.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/rewind.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/players.cpp"
@@ -78,8 +96,13 @@ target_include_directories(XMen2Native PRIVATE
     "${CMAKE_SOURCE_DIR}/game/runtime"
     "${CMAKE_SOURCE_DIR}/platform"
     "${CMAKE_SOURCE_DIR}/platform/native"
-    "${CMAKE_BINARY_DIR}/native")
+    "${CMAKE_BINARY_DIR}/native"
+    "${XMEN2_NATIVE_GEN}/native")
 target_link_libraries(XMen2Native PRIVATE SDL2::SDL2)
+if(ANDROID)
+    target_compile_definitions(XMen2Native PRIVATE SDL_MAIN_HANDLED)   # no SDL renaming of main
+    target_link_libraries(XMen2Native PRIVATE log android)
+endif()
 if(WIN32)
     target_link_libraries(XMen2Native PRIVATE comdlg32 dwmapi)   # host_sdl.cpp's ROM picker, XMEN2_PRESENT_TRACE
 endif()
@@ -168,7 +191,8 @@ endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     # the game's arithmetic wraps as the 68000's does, and its memory is reached through
     # reinterpreting casts of game-memory types: no optimisation may assume otherwise
-    target_compile_options(XMen2Native PRIVATE -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks)
+    # -fsigned-char: the original's char is signed, and on ARM it isn't by default (a loop over segments ends at -1)
+    target_compile_options(XMen2Native PRIVATE -fwrapv -fno-strict-aliasing -fno-delete-null-pointer-checks -fsigned-char)
     # the game's fiber: no shadow stacks (its switch replaces the stack pointer), and page-by-page
     # probes of big frames so one never steps over the stack's guard (fiber_compat.h)
     target_compile_options(XMen2Native PRIVATE -fstack-clash-protection)

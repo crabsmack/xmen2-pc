@@ -518,6 +518,8 @@ static int s_seat_pending = -1, s_seat_idx, s_seat_cerebro;   /* online: the req
 
 static bool view_is_seats(void) { return netplay_enabled() && !g_opt.widescreen_gameplay; }
 
+int ws_wanted(void) { return s_pending >= 0 ? s_pending : g_opt.widescreen; }
+
 int ws_request_toggle(void)
 {
     s_pending = !(s_pending >= 0 ? s_pending : g_opt.widescreen);

@@ -198,7 +198,34 @@ extern "C" void xm_install_crash_trace(void)
 /* Linux: a fatal signal prints the signal, the stack (glibc's backtrace: module+offset, named where
    the program exports the symbol) and the note, then dies of the signal as before. */
 #include <dlfcn.h>
+#ifdef __ANDROID__   /* bionic has no backtrace before API 33: the C++ runtime's unwinder */
+#include <unwind.h>
+struct Walk { void **pcs; int n, cap; };
+static _Unwind_Reason_Code walk_frame(struct _Unwind_Context *c, void *arg)
+{
+    Walk *w = (Walk *)arg;
+    if (w->n >= w->cap) return _URC_END_OF_STACK;
+    w->pcs[w->n++] = (void *)_Unwind_GetIP(c);
+    return _URC_NO_REASON;
+}
+static int backtrace(void **pcs, int cap)
+{
+    Walk w = { pcs, 0, cap };
+    _Unwind_Backtrace(walk_frame, &w);
+    return w.n;
+}
+static void backtrace_symbols_fd(void *const *pcs, int n, int)
+{
+    for (int i = 0; i < n; i++) {
+        Dl_info d = {};
+        if (dladdr(pcs[i], &d) && d.dli_fbase)
+            fprintf(stderr, "[crash]  #%d %s+0x%llx\n", i, d.dli_fname, (unsigned long long)((char *)pcs[i] - (char *)d.dli_fbase));
+        else fprintf(stderr, "[crash]  #%d %p\n", i, pcs[i]);
+    }
+}
+#else
 #include <execinfo.h>
+#endif
 #include <signal.h>
 #include <unistd.h>
 

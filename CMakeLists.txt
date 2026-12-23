@@ -59,18 +59,43 @@ if(GEN_ENABLE_TRACE)
     add_compile_definitions(GEN_ENABLE_TRACE=1)
 endif()
 
+if(ANDROID)
+    # The NDK has no SDL2: it is built here from its release source (tools/android_build.py fetches it by
+    # its hash). XMEN2_ANDROID_APP: the app's libmain.so on a shared SDL2; else a command-line program for
+    # `adb shell` (the replay comparison), SDL2 linked in. The native port only, its bridge written on the PC.
+    option(XMEN2_ANDROID_APP "libmain.so for the app instead of a command-line program" OFF)
+    set(XMEN2_SDL2_SOURCE "" CACHE PATH "SDL2's source tree")
+    set(SDL_SHARED ${XMEN2_ANDROID_APP} CACHE BOOL "" FORCE)
+    if(XMEN2_ANDROID_APP)
+        set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    else()
+        set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    endif()
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${XMEN2_SDL2_SOURCE}" "${CMAKE_BINARY_DIR}/SDL2" EXCLUDE_FROM_ALL)
+    if(NOT TARGET SDL2::SDL2)
+        add_library(SDL2::SDL2 ALIAS SDL2-static)
+    endif()
+    # the engine includes <SDL2/SDL.h>, the desktop packages' layout
+    file(COPY "${XMEN2_SDL2_SOURCE}/include/" DESTINATION "${CMAKE_BINARY_DIR}/sdl2inc/SDL2")
+    include_directories("${CMAKE_BINARY_DIR}/sdl2inc")
+    set(XMEN2_NATIVE_ONLY ON CACHE BOOL "" FORCE)
+else()
 if(WIN32)
     list(APPEND CMAKE_PREFIX_PATH "${RUNNER_ROOT}/external/SDL2/SDL2-2.28.5/cmake")
 endif()
 find_package(SDL2 REQUIRED)
+endif()
 
 # Phase 5: the native runner alone (the Linux package, built in WSL: xmen2check.py native-build):
 # no recompiler, no generated code, no recomp runners. Its sources come from the bridges
 # xmen2check.py writes first (build/bridge/handc.cmake, build/bridge_native).
 option(XMEN2_NATIVE_ONLY "Build only XMen2Native" OFF)
+# the folder of bridge/, bridge_native/ and native/ (the export table), when another build wrote them
+set(XMEN2_BRIDGE_NATIVE "${CMAKE_BINARY_DIR}" CACHE PATH "Where the bridges and the export table are")
 if(XMEN2_NATIVE_ONLY)
     set(XMEN2_HANDC_SOURCES "")
-    include("${CMAKE_BINARY_DIR}/bridge/handc.cmake")
+    include("${XMEN2_BRIDGE_NATIVE}/bridge/handc.cmake")
     include("${CMAKE_SOURCE_DIR}/platform/native/native.cmake")
     return()
 endif()

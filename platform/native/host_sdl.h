@@ -3,6 +3,7 @@
 #define XMEN2_HOST_SDL_H
 
 #include <stddef.h>
+#include <string>
 #include <stdint.h>
 
 int  host_open(const char *title);           /* 0: no display */
@@ -24,6 +25,9 @@ int  host_refreshes(double t0_us, double t1_us, double *t_us, int max);   /* the
 double host_refresh_us(void);   /* the refresh period on the present clock (us) */
 void host_present_refresh(const uint32_t *fb, int stride, int w, int h, double t_us);
 void host_screenshot(const char *path, const uint32_t *fb, int stride, int w, int h);   /* BMP */
+void        host_audio_hash_on(void);      /* --audio-hash: the mix hashed, FNV-1a 64 of its 16-bit samples as made */
+std::string host_audio_hash_json(void);    /* , "audio": {...} for the counters line; "" when off */
+int  host_touch_selftest(void);        /* XMEN2_TOUCH_SELFTEST: the on-screen buttons (touch.cpp); 0 = pass */
 int  host_pad_selftest(void);   /* XMEN2_PAD_SELFTEST: the controllers' slots with virtual ones; 0 = pass */
 void host_message(const char *text);   /* a message box (before or without the window) */
 bool host_detach_lone_console(void);    /* played: close the console window a double-click opened (Windows);

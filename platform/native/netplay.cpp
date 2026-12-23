@@ -35,6 +35,13 @@
 #include "native.h"
 #include "state.h"
 
+#ifdef __ANDROID__
+#include "android_host.h"
+#define STOP_HOW "BACK TO STOP"
+#else
+#define STOP_HOW "ESC OR CLOSE THE WINDOW TO STOP"
+#endif
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -450,7 +457,7 @@ static void wait_screen(double secs)
     snprintf(l1, sizeof l1, "%s", N.seat == 0 ? "WAITING FOR THE OTHER PLAYERS" : "WAITING FOR THE HOST");
     int s = (int)secs;
     snprintf(l3, sizeof l3, "%d:%02d", s / 60, s % 60);
-    const char *lines[] = {l1, "", l2, l3, "", "ESC OR CLOSE THE WINDOW TO STOP"};
+    const char *lines[] = {l1, "", l2, l3, "", STOP_HOW};
     host_wait_screen(lines, 6);
 }
 
@@ -495,6 +502,9 @@ static void check_peers(bool harness, bool quiescing)
         fprintf(stderr, "[netplay] %s, at sim %u\n", m, (unsigned)rnet_rb_driver_sim_tick(s_drv));
         fflush(stderr);
         np_tell(m);
+#ifdef __ANDROID__
+        if (s_played) android_relaunch();   /* back to the launcher, as after any game there */
+#endif
         exit(bye ? 0 : 9);
     }
 }
@@ -509,7 +519,7 @@ static void held_screen(double held_us)
     char l1[48];
     int s = (int)(held_us / 1e6);
     snprintf(l1, sizeof l1, "WAITING FOR THE OTHER PLAYERS %d:%02d", s / 60, s % 60);
-    const char *lines[] = {l1, "", "ESC OR CLOSE THE WINDOW TO STOP"};
+    const char *lines[] = {l1, "", STOP_HOW};
     host_wait_screen(lines, 3);
 }
 
@@ -616,6 +626,9 @@ static void record_cut(void)
 void netplay_run(uint64_t frames)
 {
     s_played = frames == 0;
+#ifdef __ANDROID__
+    if (s_played) android_low_latency_wifi(true);   /* Wi-Fi's power saving holds packets back 100 ms and more */
+#endif
     if (N.seats < 2 || N.seats > 4 || N.seat < 0 || N.seat >= N.seats) np_fail("--seat I --seats N: 0 <= I < N, 2 <= N <= 4");
     if (N.transport != "ice" && (N.bind.empty() || (N.seat && N.peer.empty())))
         np_fail("--bind HOST:PORT (and --peer HOST:PORT for a guest)");

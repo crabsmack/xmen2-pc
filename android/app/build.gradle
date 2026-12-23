@@ -1,0 +1,58 @@
+// Built by tools/android_build.py --app, which passes sdlSource and bridgeNative.
+plugins { id 'com.android.application' version '9.4.1' }
+
+android {
+    namespace 'io.github.crabsmack.xmen2'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'io.github.crabsmack.xmen2'
+        minSdk 26
+        targetSdk 36
+        // tools/android_build.py --version 1.8: 1.8 -> 10800, 1.8.1 -> 10801; a dev build's name says so
+        versionCode((project.findProperty('verCode') ?: '1') as int)
+        versionName(project.findProperty('verName') ?: '0-dev')
+        ndk { abiFilters(*(project.findProperty('abis') ?: 'arm64-v8a').split(',')) }   // x86_64: the emulator
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release', '-DXMEN2_ANDROID_APP=ON',
+                          '-DXMEN2_LIBRASHADER=OFF', '-DXMEN2_NETPLAY_ICE=OFF',
+                          "-DXMEN2_SDL2_SOURCE=${project.property('sdlSource')}",
+                          "-DXMEN2_BRIDGE_NATIVE=${project.property('bridgeNative')}"
+                targets 'SDL2', 'XMen2Native'
+            }
+        }
+    }
+    // the release key: a keystore outside the repository, named by the environment (tools/android_build.py)
+    signingConfigs {
+        release {
+            if (System.getenv('XMEN2_ANDROID_KEYSTORE')) {
+                storeFile file(System.getenv('XMEN2_ANDROID_KEYSTORE'))
+                storePassword System.getenv('XMEN2_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('XMEN2_ANDROID_KEY_ALIAS') ?: 'xmen2'
+                keyPassword System.getenv('XMEN2_ANDROID_KEY_PASSWORD') ?: System.getenv('XMEN2_ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('XMEN2_ANDROID_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path '../.././CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+    // SDL2's own Java side (SDLActivity: the window, input, sound), from the same source as its library
+    sourceSets.main.java.srcDirs += "${project.property('sdlSource')}/android-project/app/src/main/java"
+    sourceSets.main.assets.srcDirs += project.property('assetsDir')   // licenses/
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    lint { abortOnError false }
+}

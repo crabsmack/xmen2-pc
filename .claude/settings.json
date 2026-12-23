@@ -1,5 +1,11 @@
 {
   "env": {
     "TZ": "UTC"
+  },
+  "permissions": {
+    "ask": [
+      "Bash(*android_release*)",
+      "PowerShell(*android_release*)"
+    ]
   }
 }

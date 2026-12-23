@@ -433,6 +433,8 @@ bool rewind_on(void) { return s_on; }
 
 /* host_sdl.cpp's keys (a played run) */
 void rewind_key_save(void) { s_want_save = true; }
+int rewind_slot(bool *used) { *used = s_slot_used[s_cur_slot]; return s_cur_slot + 1; }
+void rewind_slot_next(void) { s_cur_slot = (s_cur_slot + 1) % SLOTS; }
 void rewind_key_load(void) { s_want_load = true; }
 void rewind_key_slot(void) { s_want_slot = true; }
 void rewind_key_held(bool held) { if (s_acts.empty()) s_held = held; }

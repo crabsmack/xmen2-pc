@@ -165,6 +165,9 @@ static void set(const std::string &k, const std::string &v, const char *from)
 static std::string exe_dir(const char *argv0)
 {
     char buf[4096] = "";
+#ifdef __ANDROID__
+    if (const char *d = getenv("XMEN2_DATA_DIR"); d && *d) return d;   /* the app's files folder (android_main.cpp) */
+#endif
 #ifdef _WIN32
     DWORD n = GetModuleFileNameA(nullptr, buf, (DWORD)sizeof buf);
     if (n == 0 || n >= sizeof buf) snprintf(buf, sizeof buf, "%s", argv0);
