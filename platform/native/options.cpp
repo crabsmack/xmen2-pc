@@ -88,6 +88,8 @@ static OptDef s_defs[] = {
        intentionally, I'd default to 3438"; 2026-10-31: "make the ym26 the default, not the 34") */
     { "fm_chip", { "ym2612", "ym3438", nullptr },
       "the FM sound chip modelled, on every sound machine (music, effects and samples): ym2612 = the YM2612, the Mega Drive's chip (the original); ym3438 = the YM3438, the same chip without the YM2612's DAC distortion (the ladder effect)", "ym2612" },
+    { "fm_filter", { "0", "1", nullptr },
+      "the low-pass filter on the FM sound's output, on every sound machine (music, effects and samples): 0 = the Mega Drive's, which cuts from about 3 kHz up (the original); 1 = a lighter one, which leaves nearly all of the high frequencies in", "0" },
     /* (the user, 2026-10-30: "likewise, default on, separate option") */
     { "sample_smooth", { "1", "0", nullptr },
       "the sound driver's samples with a straight line between each value and the next at the chip's own rate, where the original holds each value until the next (a stair-step); with sample_retime=0 the lines lead to the values at the driver's times; 0 = held (the original)", "1" },
@@ -228,6 +230,7 @@ static void apply(void)
     g_opt.sample_retime = find("sample_retime")->value == "1";
     g_opt.sample_smooth = find("sample_smooth")->value == "1";
     g_opt.fm_chip = find("fm_chip")->value == "ym3438";
+    g_opt.fm_filter = find("fm_filter")->value == "1";
 }
 
 static std::string json_str(const std::string &s)
@@ -368,7 +371,7 @@ void options_set_widescreen(int on)
 
 /* Netplay (phase 7 R10, R12): the options that change the game are the host's, sealed into the
    session; each player keeps the presentation ones: high_fps, music_voices, sample_retime,
-   sample_smooth and fm_chip (the sound only: not in the canonical digest), and widescreen unless the
+   sample_smooth, fm_chip and fm_filter (the sound only: not in the canonical digest), and widescreen unless the
    host's is 16:9-gameplay (then it is in the text, and only with that value). The text is `k=v,...` in
    table order. */
 static bool presentation_only(const OptDef &d, bool ws_gameplay)
@@ -377,7 +380,7 @@ static bool presentation_only(const OptDef &d, bool ws_gameplay)
            !strcmp(d.name, "scaling") ||
            !strcmp(d.name, "music_voices") ||
            !strcmp(d.name, "sample_retime") ||
-           !strcmp(d.name, "sample_smooth") || !strcmp(d.name, "fm_chip") ||
+           !strcmp(d.name, "sample_smooth") || !strcmp(d.name, "fm_chip") || !strcmp(d.name, "fm_filter") ||
            (!strcmp(d.name, "widescreen") && !ws_gameplay);
 }
 

@@ -1609,6 +1609,9 @@ Sound, on unless you turn it off:
     fm_chip=ym3438      the FM sound on the YM3438, the later version of the chip, without the
                         YM2612's DAC "ladder" distortion. By default it is on the YM2612, as
                         the cartridge's
+    fm_filter=1         a lighter low-pass filter on the FM sound's output, which leaves nearly
+                        all of the high frequencies in. By default it is the Mega Drive's own,
+                        which cuts the sound from about 3 kHz up
 Cheats, also off unless you turn them on:
     lives=inf           lives are never spent (or lives=N: start a new game with N, 1-99)
     magneto=1           Magneto can be chosen from the start (the original: from Bani Maza)
@@ -1643,8 +1646,8 @@ screen), F8 the shader preset, F4 the scaling.  {exe} --options --json lists the
 Online (rollback netplay, two to four players, each on their own machine with their own
 cartridge file). The host (seat 0) chooses the options that change the game (players,
 widescreen=16:9-gameplay, full_rate_2p, the cheats and tweaks) and every seat plays with them;
-high_fps, shader_preset, scaling, music_voices, sample_retime, sample_smooth, fm_chip and the 16:9 view are each
-seat's own (F9 and F10 work), except that with the host's widescreen=16:9-gameplay the view is the
+high_fps, shader_preset, scaling, music_voices, sample_retime, sample_smooth, fm_chip, fm_filter and the 16:9
+view are each seat's own (F9 and F10 work), except that with the host's widescreen=16:9-gameplay the view is the
 host's too.
 There is no lobby: one player hosts, the others connect to the host. Everyone needs the same
 release. The launcher's Online page does it with a join code: the host presses Get a code (the

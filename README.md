@@ -186,6 +186,7 @@ path = C:\Games\xmen2.bin
 | `sample_retime=1` | The default: the samples the sound driver plays through the YM2612's DAC, in the music and the effects, reach the chip at a steady rate, each up to 4 ms later than the driver writes it (about 2 ms). The driver gets them to the chip unevenly; `0` plays them as it writes them |
 | `sample_smooth=1` | The default: between one of those samples' values and the next, the chip gets a straight line, a value at each of its own samples, where the cartridge holds each value until the next (a stair-step, whose steps add high frequencies). `0` holds them. With `sample_retime=0` too, the lines lead to the values at the times the driver writes them |
 | `fm_chip=ym3438` | The FM sound (music, effects and samples) on the YM3438, the later version of the Mega Drive's sound chip, which has no DAC "ladder" distortion. The distortion is clearest in quiet passages. The default, `ym2612`, is the cartridge's YM2612 |
+| `fm_filter=1` | A lighter low-pass filter on the FM sound's output (music, effects and samples), which leaves nearly all of the high frequencies in. The default, `0`, is the Mega Drive's own, which cuts the sound from about 3 kHz up |
 
 `XMen2.exe --options --json` lists them.
 
@@ -229,7 +230,7 @@ At an exact multiple all three are the same. With a shader preset, the preset dr
 Rollback netplay for two to four players, each on their own machine with their own ROM file.
 The host (seat 0) chooses the options that change the game, and every seat plays with them.
 The picture and sound options (`high_fps`, the 16:9 view, `shader_preset`, `scaling`, `music_voices`,
-`sample_retime`, `sample_smooth`, `fm_chip`) are each seat's own,
+`sample_retime`, `sample_smooth`, `fm_chip`, `fm_filter`) are each seat's own,
 except that with the host's `widescreen=16:9-gameplay` the 16:9 view is the host's too (F10 is off).
 
 There is no lobby or server: one player hosts, and the others connect to the host.

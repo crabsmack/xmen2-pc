@@ -2680,6 +2680,27 @@ intentionally, I'd default to 3438". `fm_chip=ym3438|ym2612`, sound only, each s
 - **Default `ym2612` since 2026-10-31** (the user: "make the ym26 the default, not the 34"): the
   YM3438 is the option, so `sample_retime=0,sample_smooth=0` gives the original sound.
 
+### fm_filter: a lighter output low-pass (2026-12-23)
+
+`fm_filter=0|1`, sound only, each seat's own, off by default (the console's filter).
+
+- **How.** The engine's wrapper filters the chip's output as the console does (one pole and a zero, 3 dB
+  down at 2.8 kHz). `ym2612_set_light_filter(1)` (`audio/ym2612.h`; 0 by default, so other games using
+  the engine are unchanged) uses `fm_shadow.cpp`'s one-pole instead (0.90 in + 0.10 previous out: 1.7 dB
+  down at 26.6 kHz, half the chip's rate). Each machine's chip copy renames it and `snd2_state_init`
+  sets all five, as `fm_chip`. The filter's memory was in the saved state already; nothing is added.
+- **Measured** (`XMEN2_WAV`, scene5, `players=4`, 2,400 frames), the whole mix on against off: 0.0 dB
+  under 1 kHz, +1.2 at 1-3 kHz, +4.8 at 3-6, +9.8 at 6-12, +16.0 at 12-20 (the original's options:
+  within 0.1 dB of the same). Peaks 9,175 on, 9,080 off, of 32,767.
+- **Checks**, on the same runs with the default options, with the original's (`music_voices=0,
+  sample_retime=0,sample_smooth=0`) and with `fm_chip=ym3438`: off, or not given, is the runner before
+  the change byte for byte (sound, 2,400 sync rows, digest rows and picture hashes); on, the sound
+  differs and every row and picture is equal. `--state-probe 300:60` with it on gives the plain run's
+  sound. A temporary build that filtered one machine at a time: each of the five changes the sound
+  alone, none of them gives the sound of off. Netplay, two seats, on at the host and off at the guest,
+  `latency=200,jitter=50,loss=1`: 53 rollbacks each, the 3,508 digest rows equal. launcher_check 15/15.
+- **Not done:** nobody has listened to it.
+
 ### scene42: Cam_TrackBoth with none in play (2026-10-25)
 
 - **The bug**: scene42 (cloneA5) with `players=4` at 30 Hz played differently run to run from sync

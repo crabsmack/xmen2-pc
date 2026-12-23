@@ -145,6 +145,9 @@ const std::vector<Shown> &shown_table()
          "The YM3438 is the later version of the Mega Drive's sound chip, without the YM2612's DAC \"ladder\" distortion "
          "(clearest in quiet passages).",
          {{"ym2612", "YM2612 (original)"}, {"ym3438", "YM3438"}}, false},
+        {"fm_filter", "Sound", "Lighter FM filter",
+         "The Mega Drive filters its FM sound (music, effects and samples), cutting it from about 3 kHz up. On: a lighter "
+         "filter, which leaves nearly all of the high frequencies in. Off: as the cartridge.", {}, true},
         {"players", "Gameplay", "Players",
          "Three or four players, a controller each (in the order they are plugged in): players 3 and 4 join at the player "
          "select, with their own panels, and the camera keeps everyone in view.",

@@ -13,4 +13,5 @@
 #define ym2612_rb_load           mus_ym2612_rb_load
 #define ym2612_cosim_hash        mus_ym2612_cosim_hash
 #define ym2612_set_model         mus_ym2612_set_model
+#define ym2612_set_light_filter  mus_ym2612_set_light_filter
 #include "audio/ym2612_ymfm.cpp"
