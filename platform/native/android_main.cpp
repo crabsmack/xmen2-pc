@@ -28,6 +28,21 @@ static void leave(void)
     _exit(0);
 }
 
+/* build.txt, as in the PC packages: the log's "build" line and crash reports read it, and without one a run is a
+   dev build's, which records every session's inputs. Written at each start, as an update keeps the folder. */
+#ifndef XMEN2_ANDROID_COMMIT
+#define XMEN2_ANDROID_COMMIT ""   /* tools/android_build.py --version gives it */
+#endif
+static void build_txt(void)
+{
+    static const char commit[] = XMEN2_ANDROID_COMMIT;
+    if (!commit[0]) { remove("build.txt"); return; }
+    FILE *f = fopen("build.txt", "w");
+    if (!f) return;
+    fprintf(f, "v%s %s\n", android_version().c_str(), commit);
+    fclose(f);
+}
+
 /* dev.env in the files folder (testing: adb push): KEY=VALUE lines for the runner's environment (XMEN2_...) */
 static void dev_env(void)
 {
@@ -55,6 +70,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char **
         exit(1);
     }
     setenv("XMEN2_DATA_DIR", dir, 1);   /* options.cpp: the folder that stands for the program's */
+    build_txt();
     dev_env();
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   /* Back is the menu's (host_sdl.cpp) */

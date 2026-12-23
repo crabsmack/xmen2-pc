@@ -28,7 +28,7 @@ import zipfile
 from pathlib import Path
 
 import android_game
-from android_build import LICENSES, ROOT, background, sdk
+from android_build import LICENSES, ROOT, background, commit, sdk
 
 
 def tool(name: str) -> str:
@@ -150,6 +150,9 @@ def main() -> int:
         control = sum(map(len, android_game.rom_windows([plant], Path(t), rom).values()))
         libs = sorted(p.relative_to(t).as_posix() for p in files if p.suffix == ".so")
         licenses = sum("licenses" in p.parts for p in files)
+        # the app says which commit it is (its log, crash reports), and so isn't a dev build, which records sessions
+        built = commit()
+        names_commit = any(p.name == "libmain.so" and built.encode() + b"\0" in p.read_bytes() for p in files)
 
     sig = subprocess.run([tool("apksigner"), "verify", "--print-certs", str(apk)], capture_output=True, text=True)
     align = subprocess.run([tool("zipalign"), "-c", "-P", "16", "4", str(apk)], capture_output=True, text=True)
@@ -161,10 +164,10 @@ def main() -> int:
         "apk": str(out), "bytes": out.stat().st_size, "sha256": hashlib.sha256(out.read_bytes()).hexdigest(),
         "package": badging.splitlines()[0] if badging else "", "debuggable": "application-debuggable" in badging,
         "signed_by": re.findall(r"certificate (?:DN|SHA-256 digest): (.*)", sig.stdout), "aligned_16k": align.returncode == 0,
-        "libs": libs, "licenses": licenses, "rom_windows": sum(len(hs) for hs in counted.values()), "sdl_table_windows": excused,
+        "commit": built, "names_commit": names_commit, "libs": libs, "licenses": licenses, "rom_windows": sum(len(hs) for hs in counted.values()), "sdl_table_windows": excused,
         "hits": {n: hs for n, hs in counted.items() if hs}, "scan_control": control,
     }
-    res["ok"] = (sig.returncode == 0 and res["aligned_16k"] and not res["debuggable"] and res["rom_windows"] == 0
+    res["ok"] = (names_commit and not built.endswith("-dirty") and sig.returncode == 0 and res["aligned_16k"] and not res["debuggable"] and res["rom_windows"] == 0
                  and control > 0 and licenses > len(LICENSES) and f"versionName='{a.version}'" in res["package"])
     print(json.dumps(res, indent=1))
     return 0 if res["ok"] else 1

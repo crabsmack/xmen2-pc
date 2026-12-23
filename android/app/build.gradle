@@ -18,6 +18,7 @@ android {
             cmake {
                 arguments '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release', '-DXMEN2_ANDROID_APP=ON',
                           '-DXMEN2_LIBRASHADER=OFF', '-DXMEN2_NETPLAY_ICE=OFF',
+                          "-DXMEN2_ANDROID_COMMIT=${project.findProperty('verCommit') ?: ''}",
                           "-DXMEN2_SDL2_SOURCE=${project.property('sdlSource')}",
                           "-DXMEN2_BRIDGE_NATIVE=${project.property('bridgeNative')}"
                 targets 'SDL2', 'XMen2Native'

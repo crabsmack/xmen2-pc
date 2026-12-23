@@ -19,6 +19,7 @@ if(XMEN2_ANDROID_APP)
     set_target_properties(XMen2Native PROPERTIES OUTPUT_NAME main)
     set_source_files_properties("${CMAKE_SOURCE_DIR}/platform/native/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=xmen2_main")
     set_source_files_properties("${CMAKE_SOURCE_DIR}/platform/native/android_host.cpp" PROPERTIES COMPILE_DEFINITIONS "XMEN2_ANDROID_APP")
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/platform/native/android_main.cpp" PROPERTIES COMPILE_DEFINITIONS "XMEN2_ANDROID_COMMIT=\"${XMEN2_ANDROID_COMMIT}\"")
 elseif(ANDROID)   # the command-line replayer: android_host.cpp's stand-ins, no activity there
     add_executable(XMen2Native "${CMAKE_SOURCE_DIR}/platform/native/android_host.cpp")
 else()

@@ -3870,6 +3870,9 @@ The same native port as an app, for a controller or the touchscreen. Not release
   backup for a controller; `HOST_HUD_LEFT` 0.20f in host_game.h raises it clear of them). Players 3-4 need controllers or online play. The pad's X, Y, Z and Mode
   have no buttons: pressed at random on both pads through the whole TAS (9,404 of its six-frame spans) they changed none of its
   57,465 pictures (control: C pressed the same way changed 57,415). `XMEN2_TOUCH_SELFTEST=1` checks it on the PC.
+- **Versions**: `--version` compiles the commit in, and the app writes the PC packages' `build.txt` from it at each start; the signing
+  script refuses an app that doesn't name its commit. Found by running the first signed build: it called itself a dev build, so it
+  recorded every session's inputs, and its log named no version.
 - **Files** live in the app's own folder (`XMEN2_DATA_DIR`): xmen2.ini, the log, crash reports, and the ROM the player picked
   (`rom.md`, checked before it replaces the last one).
 - **Online**: the app holds a low-latency Wi-Fi lock during a session.

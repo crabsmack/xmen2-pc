@@ -116,6 +116,13 @@ def run(cmd: list[str], log: Path, **kw) -> None:
         sys.exit(f"failed ({rc}): {log}")
 
 
+def commit() -> str:
+    """The commit a version is built from, "-dirty" with changes in tracked files: the app's build.txt."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    return git("rev-parse", "HEAD") + ("-dirty" if git("status", "--porcelain", "--untracked-files=no") else "")
+
+
 def main() -> int:
     background()
     ap = argparse.ArgumentParser()
@@ -133,7 +140,7 @@ def main() -> int:
             "--console=plain", "assembleRelease" if a.release else "assembleDebug", f"-PsdlSource={src.as_posix()}", f"-PbridgeNative={br.as_posix()}", f"-Pabis={a.abis}", f"-PassetsDir={assets(sdl_source())}"]
         if a.version:
             n = [int(x) for x in a.version.split("-")[0].split(".")] + [0, 0]
-            cmd += [f"-PverName={a.version}", f"-PverCode={n[0] * 10000 + n[1] * 100 + n[2]}"]
+            cmd += [f"-PverName={a.version}", f"-PverCode={n[0] * 10000 + n[1] * 100 + n[2]}", f"-PverCommit={commit()}"]
         run(cmd, OUT / "gradle.log", cwd=gradle, env={**os.environ, "ANDROID_HOME": str(root)})
         kind = "release" if a.release else "debug"
         out = gradle / f"app/build/outputs/apk/{kind}/app-{kind}.apk"

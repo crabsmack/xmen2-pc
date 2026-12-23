@@ -139,10 +139,14 @@ std::string narrow(const wchar_t *w)
 
 std::string read_build(void)   /* build.txt beside the program: the package's version and commit */
 {
+#ifdef __ANDROID__   /* no program folder: the app's own (android_main.cpp writes it) */
+    std::string path = options_exe_dir() + "/build.txt";
+#else
     char *base = SDL_GetBasePath();
     if (!base) return s_build;
     std::string path = std::string(base) + "build.txt";
     SDL_free(base);
+#endif
     FILE *f = fopen(path.c_str(), "r");
     if (!f) return s_build;
     char line[256] = "";
