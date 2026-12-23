@@ -1,6 +1,7 @@
 /* http.cpp - HTTPS for the RetroAchievements client (http.h). Windows: WinHTTP (the system's TLS and
  * proxy settings). Linux: libcurl, loaded at run time (libcurl.so.4 or its GnuTLS build), so the
- * package needs no libcurl to start; without one, achievements say so and the game plays on. */
+ * package needs no libcurl to start; without one, achievements say so and the game plays on. Android:
+ * the system's HttpURLConnection (android_host.cpp). */
 #include "http.h"
 
 #include <atomic>
@@ -12,6 +13,8 @@
 #endif
 #include <windows.h>
 #include <winhttp.h>
+#elif defined(__ANDROID__)
+#include "android_host.h"
 #else
 #include <dlfcn.h>
 #endif
@@ -90,6 +93,18 @@ HttpResult request(const std::string &url, const std::string &post, const std::s
     if (req) WinHttpCloseHandle(req);
     if (con) WinHttpCloseHandle(con);
     WinHttpCloseHandle(ses);
+    return r;
+}
+
+bool available(std::string *) { return true; }
+
+#elif defined(__ANDROID__)   /* the system's own client, through the app's Java side */
+
+HttpResult request(const std::string &url, const std::string &post, const std::string &ctype, const std::string &ua)
+{
+    HttpResult r;
+    r.status = android_http(url, post, ctype, ua, TIMEOUT_MS, &r.body);
+    if (!r.status) { r.error = r.body; r.body.clear(); }
     return r;
 }
 
@@ -206,7 +221,7 @@ HttpResult http_request(const std::string &url, const std::string &post_data, co
 void http_request_async(const std::string &url, const std::string &post_data, const std::string &content_type,
                         const std::string &user_agent, std::function<void(HttpResult)> done)
 {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)
     load_curl();   /* curl_global_init on this thread, before the request's */
 #endif
     s_in_flight++;
