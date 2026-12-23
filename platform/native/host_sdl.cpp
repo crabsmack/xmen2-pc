@@ -173,6 +173,12 @@ static int s_draw_fails;         /* failed draws in a row */
 static void ptrace_open(void);   /* XMEN2_PRESENT_TRACE (below, with draw) */
 
 /* the renderer and the frame's texture, (re)made; 0 when there is none */
+/* SDL found no graphics driver it can use and draws on the CPU (GitHub issue #7: "5 to 8 fps" on a 4K, 240 Hz
+   display, where a picture takes 40 ms). It shows only the game's own frames (high_fps=auto is off; a rate
+   the player set stays) and scales without the smoothing pass, so a picture takes 10 to 12 ms there. Testing:
+   XMEN2_SOFTWARE_TEST=0 draws as a graphics card would (the control). */
+static bool s_software;
+
 static int make_renderer(void)
 {
     shader_close();   /* its objects are the old device's */
@@ -202,7 +208,19 @@ static int make_renderer(void)
     s_tex = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 512, 480);
     if (!s_tex) { fprintf(stderr, "[native] SDL texture: %s\n", SDL_GetError()); return 0; }
     SDL_RendererInfo info;
-    if (SDL_GetRendererInfo(s_ren, &info) == 0) fprintf(stderr, "[native] renderer: %s\n", info.name);
+    if (SDL_GetRendererInfo(s_ren, &info) == 0) {
+        fprintf(stderr, "[native] renderer: %s\n", info.name);
+        const char *t = getenv("XMEN2_SOFTWARE_TEST");
+        s_software = (info.flags & SDL_RENDERER_SOFTWARE) && !(t && *t == '0');
+        if (s_software) {
+            fprintf(stderr, "[native] no graphics driver SDL can use: the picture is drawn on the CPU, "
+                            "without the smoothing pass%s\n", options_high_fps_auto() ? " or frames in between" : "");
+            if (options_high_fps_auto() && g_opt.high_fps) {
+                options_detect_display(0, 0, 0, false);
+                present_reset();
+            }
+        }
+    }
     shader_open(s_ren);   /* shader_preset (shader.cpp); nothing when it is unset */
     if (!options_shader_preset().empty()) {
         s_osd_tex = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 512, 256);
@@ -312,7 +330,7 @@ void host_input(uint16_t pads[4])
         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED && options_high_fps_auto()) {
             SDL_DisplayMode dm = {};
             if (SDL_GetDesktopDisplayMode(e.window.data1, &dm) != 0) dm = SDL_DisplayMode{};
-            options_detect_display(dm.w, dm.h, dm.refresh_rate, false);
+            options_detect_display(dm.w, dm.h, s_software ? 0 : dm.refresh_rate, false);
             present_reset();
         }
         pad_event(e);
@@ -1036,8 +1054,8 @@ static void draw_inner(const uint32_t *fb, int stride, int w, int h)
     SDL_Rect src = { 0, 0, w, h };
     /* sharp_bilinear between whole multiples: sharp to k times, then smoothed to the size (each game pixel
        k screen pixels plus at most one blended one where it meets the next); at a whole multiple, or with
-       no render targets, it is drawn as nearest */
-    bool prescale = mode == SCALE_SHARP_BILINEAR && k >= 1 && s - k > 1e-6 && SDL_RenderTargetSupported(s_ren);
+       no render targets or no graphics driver, it is drawn as nearest */
+    bool prescale = mode == SCALE_SHARP_BILINEAR && !s_software && k >= 1 && s - k > 1e-6 && SDL_RenderTargetSupported(s_ren);
     if (prescale && (s_pre_w != w * k || s_pre_h != h * k)) {
         if (s_pre) SDL_DestroyTexture(s_pre);
         s_pre = SDL_CreateTexture(s_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w * k, h * k);

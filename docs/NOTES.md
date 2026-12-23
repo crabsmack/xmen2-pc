@@ -3577,6 +3577,20 @@ How much runs at once came from fixed numbers: the threads less two, 24, 20, 8, 
   | 17 ms | 240 Hz | 20.9% | 85.9% |
   | 150 ms | 240 Hz | 2.7% | 83.1% |
 
+- **"5 to 8 fps", reproduced (2026-12-23): no graphics driver and a large window.** When SDL can use no graphics
+  driver it draws on the CPU, and a 4K window at 240 Hz then played at 6.5 frames a second (no window here,
+  SDL's dummy display with the same CPU renderer; two cores instead of 32 threads made no difference):
+
+  | window, display | picture | v1.9.0 (control) | late pictures left out | and drawn as below |
+  |---|---|---|---|---|
+  | 1280x896, 240 Hz | 2 ms | 99.6% | 99.6% | |
+  | 2560x1440, 60 / 240 Hz | 17 ms | 82% / 22% | 96% / 86% | 99.7% |
+  | 3840x2160, 60 / 240 Hz | 40 ms | 42% / 11% | 88% / 84% | 99.7%, 0 skipped |
+
+  On that renderer (host_sdl.cpp `s_software`) `high_fps=auto` is now off (a rate the player set stays) and
+  `sharp_bilinear` skips its smoothing pass, as it does without render targets: 10 to 12 ms a picture at 4K. The
+  log says so: "no graphics driver SDL can use". Whether the two players' PCs draw this way isn't known: the
+  log's `renderer software` says it.
 - **Not checked:** a real blocking driver in a window, and an online session with one such seat.
 
 ## Sound running short: the loop that covers the gap (2026-12-22)
