@@ -1,6 +1,6 @@
 # xmen2-pc
 
-**X-Men 2: Clone Wars** (Sega Genesis, 1995) as a native PC game for Windows and Linux,
+**X-Men 2: Clone Wars** (Sega Genesis, 1995) as a native game for Windows, Linux and Android,
 built from a complete decompilation, with optional widescreen, high frame rates, two players
 at the full 60 fps, and up to four players, on one PC or online.
 
@@ -21,6 +21,7 @@ it starts, and refuses any file but the USA/Europe cartridge (SHA-1
 
 Download the Windows or Linux zip from [Releases](https://github.com/crabsmack/xmen2-pc/releases)
 (not the source code), unzip it, and start it: no emulator is needed (or [build it yourself](#build-from-source)).
+On a phone or tablet, see [Android](#android).
 
 Started with a double-click, it opens the **launcher**: choose your ROM (Browse...), change the
 options, and play on this PC, or host or join an online game. It remembers everything in
@@ -42,6 +43,21 @@ Controllers (players 1-4, in the order they are plugged in; an unplugged control
 goes to the next one plugged in): D-pad or left stick;
 X/A/B = A/B/C, LB/Y/RB = X/Y/Z, Start = Start, Back = Mode. F11: fullscreen. Esc: quit.
 All of these can be changed: see [Controls](#controls).
+
+## Android
+
+A beta, for Android 8.0 or newer (64-bit ARM): install `xmen2-android.apk` from
+[Releases](https://github.com/crabsmack/xmen2-pc/releases). It isn't in the Play Store, so Android asks you to allow the install.
+
+Choose your ROM once with the system's file picker (a zipped one is fine): the app checks it and keeps a copy in its
+own folder. Play with a controller, or with the on-screen buttons, which show while player 1 has no controller; the
+Controls page sets them to always or never, with their size and opacity. Players 2-4 need controllers or online play.
+
+**Back or Select**, or the button at the top left, opens a menu: quick saves, the aspect ratio, the frame rate, scaling, the
+on-screen buttons, the launcher and Quit. Leaving the app pauses the game; an online game goes on without you.
+
+Shader presets are not in the Android version. To report a problem, **Share the log...** in the launcher sends the last game's log to an app
+you choose. Uninstalling the app removes its settings and its copy of the ROM.
 
 ## Quick saves and rewind
 
@@ -374,7 +390,7 @@ uv run tools/xmen2check.py native-build        # -> build/Release/XMen2Native.ex
 The build doesn't need the `xmen2disasm` submodule (the disassembly; only the recompiler and
 the phase checkers use it). The program it builds is the one the zips call `XMen2.exe` / `xmen2`.
 
-Android (no release yet): `uv run tools/android_build.py --app` builds the APK, with `ANDROID_HOME` naming an SDK that has the
+Android: `uv run tools/android_build.py --app` builds the APK, with `ANDROID_HOME` naming an SDK that has the
 NDK and CMake the script asks for, and Gradle on the PATH.
 
 Windows: Visual Studio 2022 with the C++ workload. Linux: `build-essential cmake ninja-build
