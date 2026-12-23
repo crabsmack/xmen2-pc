@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <deque>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -227,6 +228,82 @@ static void android_frame_rate(void)
     fprintf(stderr, "[native] asked the display for %.0f Hz: %s\n", hz, rc == 0 ? "ok" : "refused");
 }
 
+/* How long each frame's work takes, told to Android (its performance hints), so it gives the game's threads cores and
+   clocks that finish in time. Without them a phone took the game for light work: it ran on the small cores at a
+   fifth of their speed, at 95% of the game's speed, and the sound slowed with it. API 33's, looked up; a phone
+   without them runs as before. Work: the frame's time less the pacing waits; aimed at half a frame, as with high_fps
+   each half has a picture due at its end. */
+static uint64_t s_perf_waited;   /* counter ticks the pacing slept since the last frame */
+static std::mutex s_perf_m;
+static std::vector<int32_t> s_perf_tids;
+
+void host_perf_thread(void)   /* the calling thread works for the picture (present.cpp's workers) */
+{
+    std::lock_guard<std::mutex> lk(s_perf_m);
+    s_perf_tids.push_back((int32_t)gettid());
+}
+
+static struct {
+    void *(*manager)(void);
+    void *(*create)(void *, const int32_t *, size_t, int64_t);
+    int (*report)(void *, int64_t);
+    void (*close)(void *);
+    void *session;
+    size_t threads;   /* in the session */
+    bool looked, on = true;
+    std::vector<uint32_t> busy_us;
+} s_perf;
+
+static void perf_log(void)
+{
+    std::vector<uint32_t> &v = s_perf.busy_us;
+    if (v.size() < 60) return;
+    std::sort(v.begin(), v.end());
+    diag_event("work a frame: p50 %.1f ms, p99 %.1f ms over %d frames, performance hints %s", v[v.size() / 2] / 1000.0,
+               v[(v.size() - 1) * 99 / 100] / 1000.0, (int)v.size(), s_perf.session ? "on" : "off");
+    v.clear();
+}
+
+void host_perf_frame(void)   /* a frame was shown: main.cpp's plat_frame_end, on the game's thread */
+{
+    const int64_t target_ns = 8300000;
+    static uint64_t last;
+    uint64_t t = SDL_GetPerformanceCounter(), waited = s_perf_waited;
+    double ms = last ? (double)(t - last - std::min(waited, t - last)) * 1e3 / (double)SDL_GetPerformanceFrequency() : 0;
+    last = t;
+    s_perf_waited = 0;
+    if (ms <= 0 || ms > 100) return;   /* the first; a pause, a wait for another player */
+    s_perf.busy_us.push_back((uint32_t)(ms * 1000));
+    if (s_perf.busy_us.size() >= 18000) perf_log();
+    if (!s_perf.looked) {
+        s_perf.looked = true;
+        if (void *lib = dlopen("libandroid.so", RTLD_NOW)) {
+            s_perf.manager = (void *(*)(void))dlsym(lib, "APerformanceHint_getManager");
+            s_perf.create = (void *(*)(void *, const int32_t *, size_t, int64_t))dlsym(lib, "APerformanceHint_createSession");
+            s_perf.report = (int (*)(void *, int64_t))dlsym(lib, "APerformanceHint_reportActualWorkDuration");
+            s_perf.close = (void (*)(void *))dlsym(lib, "APerformanceHint_closeSession");
+        }
+        if (!s_perf.manager || !s_perf.create || !s_perf.report || !s_perf.close) {
+            s_perf.on = false;
+            fprintf(stderr, "[native] performance hints: not in this Android\n");
+        }
+    }
+    if (!s_perf.on) return;
+    std::vector<int32_t> tids;
+    {
+        std::lock_guard<std::mutex> lk(s_perf_m);
+        if (!s_perf.session || s_perf.threads != s_perf_tids.size() + 1) tids = s_perf_tids;
+        else { s_perf.report(s_perf.session, (int64_t)(ms * 1e6)); return; }
+    }
+    tids.push_back((int32_t)gettid());
+    if (s_perf.session) s_perf.close(s_perf.session);
+    void *m = s_perf.manager();
+    s_perf.session = m ? s_perf.create(m, tids.data(), tids.size(), target_ns) : nullptr;
+    s_perf.threads = tids.size();
+    if (!s_perf.session) s_perf.on = false;
+    fprintf(stderr, "[native] performance hints: %s (%d threads)\n", s_perf.session ? "on" : "refused", (int)tids.size());
+}
+
 /* The app left and shown again (the home gesture, another app, the screen off). The window loses the focus
    first; Android says the app is hidden a second or more later, and SDL stops this thread only then. In
    between, the game ran on where nobody saw it and the sound stuttered. So the game stops at the first sign:
@@ -257,6 +334,7 @@ static void android_app_event(const SDL_Event &e)
             touch_release();
             if (s_audio) audio_fade_out();
             capture_record_save();
+            perf_log();
         }
         fprintf(stderr, "[native] %s\n", lost ? "focus lost: waiting" : "hidden");
     } else if (e.type == SDL_APP_DIDENTERFOREGROUND) {
@@ -1505,6 +1583,9 @@ static void pace_wait(double due)
 {
     double f = (double)SDL_GetPerformanceFrequency(), now = (double)SDL_GetPerformanceCounter();
     if (now >= due) return;
+#ifdef __ANDROID__
+    const uint64_t from = SDL_GetPerformanceCounter();
+#endif
     while ((now = (double)SDL_GetPerformanceCounter()) < due) {
         double left_ms = (due - now) * 1000.0 / f;
 #ifdef __ANDROID__   /* its sleep is exact to about 0.1 ms, and a phone's battery pays for the spinning */
@@ -1513,6 +1594,9 @@ static void pace_wait(double due)
         if (left_ms > 2.0) SDL_Delay((Uint32)(left_ms - 1.5));
 #endif
     }
+#ifdef __ANDROID__
+    s_perf_waited += SDL_GetPerformanceCounter() - from;
+#endif
     diag_wait_over_us((now - due) * 1e6 / f);
 }
 

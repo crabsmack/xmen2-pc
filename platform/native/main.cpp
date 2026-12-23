@@ -744,6 +744,9 @@ extern "C" void plat_frame_end(uint64_t frame)
     /* the present clock (--present-log, high_fps: present.cpp shows the frame at its time) */
     bool shown = present_whole(frame, &s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height(), s_interactive != 0);
     if (s_interactive && !shown) host_present(&s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());
+#ifdef __ANDROID__
+    if (s_interactive) host_perf_frame();
+#endif
     if (s_interactive) diag_frame_end();   /* ... shown and paced */
     if (s_quit_after && frame >= s_quit_after) {   /* a played run's smoke test */
         if (s_screenshot) host_screenshot(s_screenshot, &s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());

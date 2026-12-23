@@ -45,4 +45,9 @@ void host_wait_screen(const char *const *lines, int n);   /* netplay, played: wa
 bool host_pick_rom(char *path, size_t cap);   /* a file picker for the ROM; false: cancelled or none */
 bool host_pick_shader(char *path, size_t cap);   /* ... for a shader preset (.slangp) */
 
+#ifdef __ANDROID__
+void host_perf_thread(void);   /* Android's performance hints: the calling thread works for the picture */
+void host_perf_frame(void);    /* ... a frame was shown: how long its work took */
+#endif
+
 #endif /* XMEN2_HOST_SDL_H */

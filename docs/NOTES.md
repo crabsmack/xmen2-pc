@@ -3881,7 +3881,14 @@ The same native port as an app, for a controller or the touchscreen. Not release
   recording replayed on the PC (`tools/capture.py check`) is the same game: 61 digest rows over 3,679 frames equal. No sound
   underruns; `logic_ms` 13.8 median, 20.5 p99 (its max is the time the app
   was away: 1.2 and 4.0 s, equal to the log's focus lost to shown again). Home and back mid-stage went on at the same frame.
-  **Not yet**: the replays there, a controller, online play.
+  **Not yet**: the replays there, online play.
+- **Performance hints** (host_sdl.cpp `host_perf_frame`; API 33's `APerformanceHint`, looked up): each frame's work, the pacing waits
+  left out, is reported against 8.3 ms, for the game's thread and present.cpp's workers. Without them a seven-minute session with a
+  controller ran at 94.7% (256 late frames; the sound slows with the game): the phone kept the game's thread on its small
+  cores at 0.4-0.8 GHz. Hints on and off by turns, 1,200 frames each, one session: on 100.0-100.2% (7 turns), work 7.5-7.8 ms
+  median and 10.2-10.4 p99; off 95.5-97.6% (7 turns), 15.6-17.1 and 22.8-23.9. The log has a `work a frame` line every 18,000
+  frames and when the app is left. `logic_ms` can't show this at 120 Hz: it includes the wait for the picture in between.
+  Likely why the phone took it for light work (not tested): high_fps's pictures are drawn on workers, so no one thread looks busy.
 
 ## How the work is ordered (2026-12-22)
 

@@ -858,6 +858,9 @@ static void render_between(int i)
 
 static void worker(Pool *p)
 {
+#ifdef __ANDROID__
+    host_perf_thread();
+#endif
     std::unique_lock<std::mutex> lk(p->m);
     for (;;) {
         p->work.wait(lk, [p] { return p->next < p->count; });
