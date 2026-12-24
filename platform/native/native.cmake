@@ -49,6 +49,7 @@ target_sources(XMen2Native PRIVATE
     "${CMAKE_SOURCE_DIR}/platform/native/capture.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/diag.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/crash_report.cpp"
+    "${CMAKE_SOURCE_DIR}/platform/native/screenshot.cpp"
     # the sound machines' chips: the engine's YM2612 and SN76489 wrappers, each machine's compiled
     # through its own file. Never the engine's files themselves: MSBuild would then credit everything
     # a copy reads after including one to that source, and an engine change rebuilt no copy.
@@ -182,7 +183,7 @@ endif()
 target_sources(XMen2Native PRIVATE "${CMAKE_SOURCE_DIR}/platform/native/achievements.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/http.cpp")
 target_include_directories(XMen2Native PRIVATE "${XMEN2_RC}/src")   # rhash/md5.h
-# the badges' PNGs: stb_image v2.30, vendored (MIT or public domain, platform/native/external/stb)
+# the badges' PNGs: stb_image v2.30; the screenshots': stb_image_write v1.19; vendored (MIT or public domain, platform/native/external/stb)
 target_include_directories(XMen2Native PRIVATE "${CMAKE_SOURCE_DIR}/platform/native/external/stb")
 target_link_libraries(XMen2Native PRIVATE xmen2_rcheevos)
 if(WIN32)

@@ -15,7 +15,7 @@
  * Frames are paced to the NTSC rate (59.92 Hz) by the clock (high_fps: present.cpp's clock); F11
  * toggles fullscreen, F9 high_fps, F10 widescreen (from the next screen), F8 the shader preset
  * (shader_preset, shader.cpp: the picture through a RetroArch .slangp preset), F4 the next scaling
- * (sharp_bilinear, integer, nearest: draw()).
+ * (sharp_bilinear, integer, nearest: draw()), F12 saves the game's picture as a PNG (screenshot.cpp).
  * The renderer is Direct3D 11 on Windows where it can be (SDL's default, Direct3D 9, loses its
  * device when the window moves to another monitor or the displays change, and the picture froze
  * while the game and its music went on); a device reset or 30 failed draws in a row rebuild the
@@ -544,6 +544,9 @@ void host_input(uint16_t pads[4])
             if (k == SDL_SCANCODE_F10) options_toggle_widescreen();
             if (k == SDL_SCANCODE_F8) shader_toggle();
             if (k == SDL_SCANCODE_F4) options_toggle_scaling();
+#ifndef __ANDROID__   /* a phone has its own, and the app's folder can't be opened there */
+            if (k == SDL_SCANCODE_F12) screenshot_key();
+#endif
             if (k == SDL_SCANCODE_F4 || k == SDL_SCANCODE_F8 || k == SDL_SCANCODE_F9 || k == SDL_SCANCODE_F10)
                 diag_event("%s: options %s", SDL_GetScancodeName(k), options_effective_json().c_str());
             if (k == SDL_SCANCODE_F5 || k == SDL_SCANCODE_F6 || k == SDL_SCANCODE_F7)

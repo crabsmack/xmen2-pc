@@ -223,6 +223,8 @@ the Controls table's Rewind row (`CB_REWIND`, no pad bit), played runs only, in 
 online; not an option. Headless runs record nothing unless `XMEN2_HOTKEYS=STEP:ACTION,...` is set.
 `uv run tools/rewindcheck.py` (~1.5 min) checks it against plain runs, with each section left out;
 `uv run tools/rewindsound.py` (~35 s) checks `[rewind] sound = reversed` sample for sample on the WAV tap.
+Screenshots (`platform/native/screenshot.cpp`, NOTES "Screenshots"): F12, played runs only, the game's own frame as a PNG in
+`screenshots/` beside the program; not an option. `uv run tools/screenshotcheck.py OUT` (~40 s) checks it.
 Playtest recordings (`capture.cpp`; NOTES "Playtest recordings"): a dev build, or a package made with
 `package --playtest`, records every played run's inputs to `recordings/` beside the program, with a digest row a
 second; a release package doesn't (`XMEN2_RECORD=0/1` decides). `uv run tools/capture.py check TAKE` replays one

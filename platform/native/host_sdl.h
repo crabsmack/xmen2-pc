@@ -25,6 +25,8 @@ int  host_refreshes(double t0_us, double t1_us, double *t_us, int max);   /* the
 double host_refresh_us(void);   /* the refresh period on the present clock (us) */
 void host_present_refresh(const uint32_t *fb, int stride, int w, int h, double t_us);
 void host_screenshot(const char *path, const uint32_t *fb, int stride, int w, int h);   /* BMP */
+void screenshot_key(void);   /* screenshot.cpp: F12, the next frame's picture is kept */
+void screenshot_frame(uint64_t frame, const uint32_t *fb, int stride, int w, int h);   /* ... that frame: a PNG, if F12 was pressed */
 void        host_audio_hash_on(void);      /* --audio-hash: the mix hashed, FNV-1a 64 of its 16-bit samples as made */
 std::string host_audio_hash_json(void);    /* , "audio": {...} for the counters line; "" when off */
 int  host_touch_selftest(void);        /* XMEN2_TOUCH_SELFTEST: the on-screen buttons (touch.cpp); 0 = pass */
