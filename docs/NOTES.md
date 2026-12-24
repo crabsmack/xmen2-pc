@@ -3847,7 +3847,7 @@ Another port's release found the same shape first.
 
 ## Android (2026-12-23)
 
-The same native port as an app, for a controller or the touchscreen. Not released. The package name is
+The same native port as an app, for a controller or the touchscreen. Released with v1.10.0 (a beta). The package name is
 `io.github.crabsmack.xmen2` (the user's ruling, 2026-12-23): never change it, an app under another name is another app.
 
 - **Building.** `tools/android_build.py` builds a command-line program for arm64 (`adb shell`: the replays), with `--app` the APK.

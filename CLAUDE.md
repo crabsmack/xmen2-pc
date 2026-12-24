@@ -204,9 +204,9 @@ option appears there by itself (under "Other"); give it a label, group and help 
 RecompLauncher (NOTES "RecompLauncher", issue #6): `platform/native/recomplauncher.json` goes at the top of both
 zips. It starts the program bare and writes the ROM into `[rom] path`, so our launcher still opens: keep it
 that way, with no `settings` section (the user's ruling: our launcher stays the front door).
-Android (NOTES "Android"; not released): `uv run tools/android_build.py` (an arm64 program for adb) or `--app` (the APK;
+Android (NOTES "Android"; released with v1.10.0 as a beta; package `io.github.crabsmack.xmen2`): `uv run tools/android_build.py` (an arm64 program for adb) or `--app` (the APK;
 `--abis x86_64` for the emulator), `tools/android_replay.py RUN...` (a phone against this PC, needs `native-build` and the
-program), `tools/android_release.py` (signing: only on the maintainer's word). Android code is in `android_*.cpp`, `touch.cpp`, `android/`
+program), `tools/android_release.py` (signing: only on the maintainer's word; then play the signed file in an emulator and read its log's first lines). Android code is in `android_*.cpp`, `touch.cpp`, `android/`
 and `#ifdef __ANDROID__` branches. A fresh checkout: ANDROID_HOME, and clang accepts less than MSVC (`bptr<void>` comparisons).
 `XMEN2_TOUCH_SELFTEST=1` checks the on-screen buttons on the PC; `--audio-hash` hashes the sound of a headless run.
 Controls (`platform/native/controls.cpp`, the launcher's Controls tab, xmen2.ini `[player1]`..`[player4]`;
