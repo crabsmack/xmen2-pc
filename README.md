@@ -184,8 +184,8 @@ path = C:\Games\xmen2.bin
 
 | Option | What it does |
 |---|---|
-| `widescreen=16:9` | A 16:9 view in the stages; the game plays as in 4:3 (the Cerebro screens stay 4:3). F10 toggles it. The default, `auto`, is 16:9 on a display wider than 3:2 (16:10, 16:9, ultrawide), else 4:3 |
-| `widescreen=16:9-gameplay` | The 16:9 view, and enemies wake and appear across all of it, with the camera kept inside the stage (changes the game). Up to v1.9.0 this was `widescreen_gameplay=1`, which still works |
+| `widescreen=16:9` | A wide view in the stages: `16:10` (Steam Deck), `16:9`, `19.5:9` or `20:9` (phones). The game plays as in 4:3 (the Cerebro screens stay 4:3). F10 toggles it. The default, `auto`, is your display's own shape, from 16:10 to 20:9 (an ultrawide monitor gets 20:9), and 4:3 on a display no wider than 3:2 |
+| `widescreen=16:9-gameplay` | The same with any of those shapes: the wide view, and enemies wake and appear across all of it, with the camera kept inside the stage (changes the game). Up to v1.9.0 this was `widescreen_gameplay=1`, which still works |
 | `high_fps=144` | Frames in between the game's own for a 120/144/165/240 Hz display (any rate from 61 to 1000). F9 toggles it. The default, `auto`, is the display's own rate when it is over 60 Hz (and follows the window to another display), else off |
 | `shader_preset=PATH` | The picture through a RetroArch shader preset (`.slangp`): see [Shader presets](#shader-presets). F8 turns it off and on. The default, empty, is the plain picture |
 | `scaling=integer` | How the picture is enlarged to the window: see [Scaling](#scaling). F4 switches it. The default, `sharp_bilinear`, fills the window with every pixel the same size |
@@ -245,9 +245,11 @@ At an exact multiple all three are the same. With a shader preset, the preset dr
 
 Rollback netplay for two to four players, each on their own machine with their own ROM file.
 The host (seat 0) chooses the options that change the game, and every seat plays with them.
-The picture and sound options (`high_fps`, the 16:9 view, `shader_preset`, `scaling`, `music_voices`,
+The picture and sound options (`high_fps`, the wide view, `shader_preset`, `scaling`, `music_voices`,
 `sample_retime`, `sample_smooth`, `fm_chip`, `fm_filter`) are each seat's own,
-except that with the host's `widescreen=16:9-gameplay` the 16:9 view is the host's too (F10 is off).
+except that with wide gameplay on the host's side (`widescreen=16:9-gameplay` or another shape) the view is the host's
+too, with black bars on a screen of another shape (F10 is off). The host's Online page lists what every player gets, and
+each joiner sees the list for a few seconds as the game starts.
 
 There is no lobby or server: one player hosts, and the others connect to the host.
 

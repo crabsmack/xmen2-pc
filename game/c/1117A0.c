@@ -75,12 +75,12 @@ void Deathbird_SetMoveMode(Deathbird *self, short mode)
 		STOP_MOVING(self);
 		if (self->moveKind == 1) {
 			self->spr.flags &= ~0x10;
-			self->x = (g_CameraX - 100) << 8;
+			self->x = (g_CameraX - ACT_FAR_R(100)) << 8;
 			self->y = (g_CameraY - 100) << 8;
 			self->vx = 0x200;
 		} else {
 			self->spr.flags |= 0x10;
-			self->x = (g_CameraX + 0x1A4) << 8;
+			self->x = (g_CameraX + ACT_FAR_R(0x1A4)) << 8;
 			self->y = (g_CameraY - 100) << 8;
 			self->vx = -0x200;
 		}
@@ -90,7 +90,7 @@ void Deathbird_SetMoveMode(Deathbird *self, short mode)
 		break;
 	case 6:
 		STOP_MOVING(self);
-		if ((self->x >> 8) + 60 < g_CameraX)
+		if ((self->x >> 8) + ACT_FAR_R(60) < g_CameraX)
 			self->moveKind = 1;
 		else
 			self->moveKind = 2;
@@ -102,12 +102,12 @@ void Deathbird_SetMoveMode(Deathbird *self, short mode)
 		STOP_MOVING(self);
 		if (self->moveKind == 1) {
 			self->spr.flags &= ~0x10;
-			self->x = (g_CameraX - 100) << 8;
+			self->x = (g_CameraX - ACT_FAR_R(100)) << 8;
 			self->y = (g_CameraY + 50) << 8;
 			self->vx = 0x500;
 		} else {
 			self->spr.flags |= 0x10;
-			self->x = (g_CameraX + 0x1A4) << 8;
+			self->x = (g_CameraX + ACT_FAR_R(0x1A4)) << 8;
 			self->y = (g_CameraY + 50) << 8;
 			self->vx = -0x500;
 		}
@@ -125,12 +125,12 @@ void Deathbird_SetMoveMode(Deathbird *self, short mode)
 		STOP_MOVING(self);
 		if (self->moveKind == 1) {
 			self->spr.flags &= ~0x10;
-			self->x = (g_CameraX - 100) << 8;
+			self->x = (g_CameraX - ACT_FAR_R(100)) << 8;
 			self->y = (g_CameraY + 60) << 8;
 			self->vx = 0x500;
 		} else {
 			self->spr.flags |= 0x10;
-			self->x = (g_CameraX + 0x1A4) << 8;
+			self->x = (g_CameraX + ACT_FAR_R(0x1A4)) << 8;
 			self->y = (g_CameraY + 60) << 8;
 			self->vx = -0x500;
 		}

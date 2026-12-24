@@ -13,7 +13,7 @@
 short TankLeft_StateWaitDrive(register TankLeft *self)
 {
 	if (self->countdown <= 0) {
-		if (self->boxLeft <= g_CameraX + 0x180 && self->boxRight >= g_CameraX - 0x40) {
+		if (self->boxLeft <= g_CameraX + ACT_FAR_R(0x180) && self->boxRight >= g_CameraX - ACT_FAR_R(0x40)) {
 			Obj_SetAnim(self, CODEPTR(Tbl_TankLeftDriveAnim));
 			self->vx = self->spr.flags & 0x10 ? -self->speed : self->speed;
 			AiScript_Set(&self->ai, CODEPTR(Tbl_Tank_ScriptDriveIn));

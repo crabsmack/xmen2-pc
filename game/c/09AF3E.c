@@ -25,7 +25,7 @@ void BroodClaw_Draw(register BroodClaw *self)
 	register SprPiece8 *pc;
 	SprFrame *fr;
 
-	if (self->boxRight > g_CameraX - 0x40 && self->boxLeft < g_CameraX + 0x180
+	if (self->boxRight > VIEW_FAR_L(g_CameraX - 0x40) && self->boxLeft < g_CameraX + VIEW_FAR_R(0x180)
 	    && (!(self->flags6 & 0x40) || (g_LevelFrame & 1) != 0)) {
 		sx = (self->x >> 8) - g_CameraX;
 		sy = (self->y >> 8) - g_CameraY;

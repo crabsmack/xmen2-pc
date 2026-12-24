@@ -46,7 +46,7 @@ void MagnetoBoss_RubbleTimer(register MagnetoRubble *p, Timer *t)
 			}
 			sx = (p->x >> 8) - g_CameraX;
 			sy = (p->y >> 8) - g_CameraY;
-			if (sx < 0x154 && sx > -0x14 && sy < 0xF0) {
+			if (sx < ACT_FAR_R(0x154) && sx > ACT_FAR_L(-0x14) && sy < 0xF0) {
 				onScreen = 1;
 				if (!g_TwoPlayerStep && (g_FrameCounter & 1)) {
 					spr = (MagnetoRubbleSprite *)CODEPTR(Tbl_MagnetoBossRubbleSprites);

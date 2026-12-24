@@ -41,7 +41,7 @@ void TechWallGun_UpdateBullet(WallGunBullet *b)
 	}
 	x -= g_CameraX;
 	y -= g_CameraY;
-	if (x + 64 < 0 || x - 64 > 320 || y + 64 < 0 || y - 64 > 224) {
+	if (x + ACT_FAR_R(64) < 0 || x - ACT_FAR_R(64) > 320 || y + 64 < 0 || y - 64 > 224) {
 		b->flags = 0;
 		return;
 	}

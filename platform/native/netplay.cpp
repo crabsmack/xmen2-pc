@@ -67,7 +67,7 @@ void     main_np_write_rows(uint64_t upto);
 
 #define NP_PAD_MASK 0x0FFFu
 #define NP_PERIOD_US 16688.9   /* NTSC: 262 lines of 3420 master clocks at 53.693175 MHz */
-#define NP_VERSION "xmen2-native-netplay-9"   /* 2: the digest without the picture's state (R12); 3: v1.0.1, the
+#define NP_VERSION "xmen2-native-netplay-10"   /* 2: the digest without the picture's state (R12); 3: v1.0.1, the
                                                  game with players 3-4 changed (enemies' targets, player 2's
                                                  pick, the camera with none in play); 4: v1.1.0, again (the
                                                  four-column select, the panels redrawn on a player 1-2's join);
@@ -85,7 +85,8 @@ void     main_np_write_rows(uint64_t upto);
                                                  3-4 Magneto's magnetic globe in its thrower's context
                                                  (GitHub issue #9);
                                                  9: the wide game sealed as widescreen=16:9-gameplay,
-                                                 not widescreen_gameplay=1 */
+                                                 not widescreen_gameplay=1;
+                                                 10: the wide game in other shapes (16:10, 19.5:9, 20:9) */
 
 /* The input delay D is 5 ticks (83 ms), the rollback driver's own floor, and stays there: the
    scheduler's auto-delay (which would grow D with the link's latency, to 150 ms on the `mid`
@@ -523,6 +524,27 @@ static void held_screen(double held_us)
     host_wait_screen(lines, 3);
 }
 
+/* As a joiner's game starts: what the host's settings change for everyone, for 8 s (the user, 2026-12-24:
+   "when someone joins, it shows what settings they're receiving"). Nothing when it is the original game. */
+static void shared_notice(void)
+{
+    std::string l[4];
+    const size_t cols = 38;   /* a 4:3 picture's: host_sdl.cpp osd_box cuts a longer line */
+    int n = 0;
+    for (std::string s : options_shared(true)) {
+        for (char &c : s) c = (char)toupper((unsigned char)c);
+        if (!l[n].empty() && l[n].size() + 2 + s.size() + 1 > cols && n < 3) l[n++] += ",";
+        l[n] += (l[n].empty() ? "" : ", ") + s;
+    }
+    if (l[0].empty()) return;
+    const char *lines[5] = { "THE HOST'S SETTINGS, FOR EVERY PLAYER:" };
+    for (int i = 0; i <= n; i++) {
+        lines[i + 1] = l[i].c_str();
+        fprintf(stderr, "[netplay] the host's settings, shown: %s\n", l[i].c_str());
+    }
+    host_notice(lines, n + 2, 8000);
+}
+
 static void seal_exchange(void)
 {
     bool sent = false;
@@ -662,6 +684,7 @@ void netplay_run(uint64_t frames)
     s_seal = seal_text();
     seal_exchange();
     fprintf(stderr, "[netplay] seat %d of %d (%s), sealed: %s\n", N.seat, N.seats, N.transport.c_str(), s_seal.c_str());
+    if (s_played && N.seat) shared_notice();
 
     if (!getenv("RBE_RB_AUTO_DELAY")) {
         static char off[] = "RBE_RB_AUTO_DELAY=0";

@@ -10,10 +10,10 @@ void FlyBrood_StateFlyOffKill(FlyBrood *self)
 	char off = 0;
 
 	if (self->spr.flags & 0x10) {
-		if ((self->x >> 8) < g_CameraX - 0x1E)
+		if ((self->x >> 8) < g_CameraX - ACT_FAR_R(0x1E))
 			off = 1;
 	} else {
-		if ((self->x >> 8) > g_CameraX + 0x15E)
+		if ((self->x >> 8) > g_CameraX + ACT_FAR_R(0x15E))
 			off = 1;
 	}
 	if (off)

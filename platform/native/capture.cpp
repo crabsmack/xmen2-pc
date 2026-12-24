@@ -504,7 +504,7 @@ extern "C" void capture_video_frame(const uint32_t *fb, int stride, int w, int h
         const char *path = getenv("XMEN2_CAPTURE");
         if (!path || !*path) return;
         const char *cw = getenv("XMEN2_CAPTURE_W");
-        s_cap_w = cw && *cw ? atoi(cw) : (g_opt.widescreen ? 400 : 320);
+        s_cap_w = cw && *cw ? atoi(cw) : (g_opt.widescreen ? ws_canvas_width() : 320);
         s_canvas.assign((size_t)s_cap_w * s_cap_h, 0xFF000000u);
         char cmd[1200];
         snprintf(cmd, sizeof cmd,

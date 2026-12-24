@@ -446,7 +446,7 @@ int host_open(const char *title)
 #ifdef __ANDROID__
     wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;   /* the system bars hidden */
 #endif
-    s_win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (g_opt.widescreen ? 400 : 320) * 3,
+    s_win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (g_opt.widescreen ? ws_canvas_width() : 320) * 3,
                              224 * 3, wflags);
 #ifdef __ANDROID__
     /* started behind the lock screen, or left at once: there is no surface until the app is shown. The event
@@ -560,7 +560,7 @@ void host_input(uint16_t pads[4])
             else if (e.key.keysym.scancode == SDL_SCANCODE_F7) rewind_key_load();
         }
         if (e.type == SDL_RENDER_DEVICE_RESET) s_rebuild = true;
-        /* high_fps=auto follows the window to another display's rate (the 16:9 view stays as it is) */
+        /* high_fps=auto follows the window to another display's rate (the wide view stays as it is) */
         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED && options_high_fps_auto()) {
             SDL_DisplayMode dm = {};
             if (SDL_GetDesktopDisplayMode(e.window.data1, &dm) != 0) dm = SDL_DisplayMode{};
@@ -1108,14 +1108,14 @@ void host_osd(const char *text)
 }
 
 /* the notices (host_notice): the one showing and the queue behind it */
-struct Notice { std::string lines[3]; int n; int ms; std::vector<uint32_t> img; int iw = 0, ih = 0; };
+struct Notice { std::string lines[5]; int n; int ms; std::vector<uint32_t> img; int iw = 0, ih = 0; };
 static std::deque<Notice> s_notices;
 static uint64_t s_notice_until;   /* SDL ticks (ms) of the front one; 0: not started */
 
 void host_notice(const char *const *lines, int n, int ms)
 {
     Notice t;
-    t.n = n < 0 ? 0 : n > 3 ? 3 : n;
+    t.n = n < 0 ? 0 : n > 5 ? 5 : n;
     t.ms = ms;
     for (int i = 0; i < t.n; i++) {   /* the font's ASCII: a UTF-8 sequence becomes one '?' */
         for (const unsigned char *p = (const unsigned char *)(lines[i] ? lines[i] : ""); *p; p++) {
@@ -1825,7 +1825,7 @@ static void menu_open(void)
         }
         ImGui::Separator();
         static const char *const scal[] = {"even pixels", "whole number", "sharp"};
-        if (item(std::string("Aspect: ") + (!ws_wanted() ? "4:3" : g_opt.widescreen_gameplay ? "16:9, wide gameplay" : "16:9") + (ws_wanted() != g_opt.widescreen ? " (from the next screen)" : ""), "ws"))
+        if (item(std::string("Aspect: ") + (!ws_wanted() ? "4:3" : options_aspect_name(g_opt.ws_margin) + (g_opt.widescreen_gameplay ? ", wide gameplay" : "")) + (ws_wanted() != g_opt.widescreen ? " (from the next screen)" : ""), "ws"))
             options_toggle_widescreen();
         if (item("Frame rate: " + std::to_string(g_opt.high_fps ? g_opt.high_fps : 60), "hf")) options_toggle_high_fps();
         if (item(std::string("Scaling: ") + scal[options_scaling()], "scale")) options_toggle_scaling();

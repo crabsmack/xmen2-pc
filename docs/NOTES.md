@@ -1168,6 +1168,34 @@ Criteria, rulings and the measurement contract: xmen2disasm `docs/phases/P6-enha
   play at the original's 30 logic frames a second with the music at its tempo. Traced runs keep
   the stepped runners' machine (no Z80 frame there), so the corpus is unchanged.
 
+### Other shapes: 16:10, 19.5:9, 20:9 (2026-12-24, the user: the Steam Deck's and phones' shapes)
+
+- **The option**: `widescreen=W:H` or `W:H-gameplay`, any shape from 16:10 to 20:9; `g_opt.ws_margin` is its px
+  a side (16, 40, 80, 88; whole tiles). `auto` is the display's own shape, the picture only as before. At 4:3 and
+  16:9 nothing changed: every frame, every frame in between (240 Hz) and every game row of 22 stages, 6,000 frames
+  each, equal the build before.
+- **Past 16:9 the hardware runs out** (`widescreen.cpp` "Wider than 16:9"). (1) A name table is 512 px round and the
+  streamer keeps 92 px a side drawn; the render camera (R8) may move the 496-px view a whole margin. Columns not
+  held come from the level's map, drawn into the line by the engine's plane hook (`gvdp_set_plane_hook`; it runs on
+  the threads of the frames in between too). (2) Sprite x has 9 bits, the last at screen x 383, and the view ends at
+  407: the renderer reads the whole word (`gvdp_set_signed_sprite_x`; players 3-4's sprites the same). Before both,
+  at a 88-px margin: up to 48,314 sprites lost a stage, and needless bars at level ends on up to 10,803 frames.
+- **How it is proved**: the game's rows equal 4:3's in every stage and shape (`tools/ws_warp.py --game-state`);
+  `XMEN2_WS_FAR=all` draws every margin cell from the map, held ones too, and gives the same pictures in 21 of 22
+  stages (CloneA5 rewrites tiles in the name table alone, the terrain check's known errors there);
+  `XMEN2_WS_FAR=0`, the control, changes the picture in five. AvalonA3 (wide gameplay), SavageA4 and CloneA5 report terrain
+  errors in every shape, as at 16:9.
+- **Fixed distances in the game** that lay outside the 16:9 view but not outside a wider one move by the excess
+  (`ACT_FAR_*`, `VIEW_FAR_*`, 0 up to 16:9): 035BE8, 09AF3E, 09B45E, 1117A0, 111E44, 112C9E, 112D9E, 121662, 1345A6,
+  13518A, 141DE8, 142CD6, 183320. All still byte matches.
+- **The HUD** stays at 16:9's place in a wider view, clear of a phone's camera hole and corners.
+- **A background map narrower than the view** repeats past its end, as at 16:9 (Avalon, AvalonB2: 512 px).
+- **The terrain and sprite checks are off in a played run** (`ws_checks`): nobody reads them there and they took the
+  game thread's time after every picture. `XMEN2_WS_CHECKS=0/1` overrides; on and off give the same pictures and rows.
+- Drawing (240 Hz, a busy machine): median 825 us at 16:9 (the build before: 823), 945-1,011 us at 20:9.
+- **Online** (version 10): the host's page lists what its settings give every player, and each joiner sees the list
+  for 8 s as the game starts (`options_shared`, `shared_notice`).
+
 ### E5: 16:9 (2026-10-21, first batch)
 
 - **The view**: 400x224, 40 px beside each side of the 320 (square pixels as the host shows them;

@@ -45,7 +45,7 @@ void Deathbird_Init(register Deathbird *self, long x, long y, Placement *pl)
 	Obj_SetSpriteDef((Actor *)self, g_DeathbirdSprDef);
 	self->spr.flags = self->spr.flags & ~3 | 1;
 	self->spr.flags |= 4;
-	self->x = (g_CameraX - 100) << 8;
+	self->x = (g_CameraX - ACT_FAR_R(100)) << 8;
 	self->y = (g_CameraY - 100) << 8;
 	g_DeathbirdAttack = (s8 *)CODEPTR(Tbl_DeathbirdAttackOrder);
 	self->health = 12;

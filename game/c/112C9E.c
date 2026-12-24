@@ -7,7 +7,7 @@
 
 short Deathbird_StateFlyOff(Deathbird *self)
 {
-	if ((self->x >> 8) + 60 < g_CameraX || (self->x >> 8) - 60 > g_CameraX + 320) {
+	if ((self->x >> 8) + ACT_FAR_R(60) < g_CameraX || (self->x >> 8) - ACT_FAR_R(60) > g_CameraX + 320) {
 		(*self->cls->method[27])(self, 6);	/* SetMoveMode */
 		Timer_Stop(self->burstTimer);
 		SET_STATE(self, (StateFn)Deathbird_StateChooseAttack);

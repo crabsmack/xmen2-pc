@@ -55,8 +55,10 @@ static OptDef s_defs[] = {
        user's call, not yet made: timer, as before) */
     { "pacing", { "timer", "display", "auto", nullptr },
       "when pictures are shown: timer = by the PC's clock, as before; display = on the display's refreshes (vsync), each picture at the refresh nearest its time, and with high_fps each refresh shows the game at its own moment (high_fps is then at most that rate); auto = display", "timer" },
-    { "widescreen", { "auto", "0", "16:9", "16:9-gameplay", nullptr },
-      "16:9 view in levels, 0 = off (R5-R8); 16:9 = the picture only, the game plays as in 4:3; 16:9-gameplay = objects activate across the wide view too and the camera keeps it inside the level (R6); auto = 16:9 on a display wider than 3:2, else off", "auto" },
+    /* 16:10, 19.5:9 and 20:9 (the user, 2026-12-24): the Steam Deck's and phones' shapes */
+    { "widescreen", { "auto", "0", "16:10", "16:10-gameplay", "16:9", "16:9-gameplay", "19.5:9", "19.5:9-gameplay",
+                      "20:9", "20:9-gameplay", nullptr },
+      "the wide view in levels, 0 = off (R5-R8): 16:10, 16:9, 19.5:9 or 20:9 (or any W:H between 16:10 and 20:9) = the picture only, the game plays as in 4:3; the same with -gameplay = objects activate across the wide view too and the camera keeps it inside the level (R6); auto = the display's own shape when it is wider than 3:2 (a wider one than 20:9 as 20:9), the picture only, else off", "auto" },
     /* cheats (the user, 2026-10-21; not phase-6 criteria) */
     { "lives", { "0", "inf", "1", "5", "20", "99", nullptr },
       "cheat: lives at a new game (any 1-99; 0 = the original's 9), inf = lives are never spent", "0" },
@@ -105,7 +107,7 @@ static const int NDEFS = (int)(sizeof s_defs / sizeof s_defs[0]);
 static std::string s_ini_path, s_exe_dir;
 static int s_ini_found;
 static std::string s_ini_rom;   /* [rom] path: the ROM a run without one on the command line plays */
-static int s_auto_hz, s_auto_wide;   /* what auto means on this display (0 until a window has looked) */
+static int s_auto_hz, s_auto_wide;   /* what auto means on this display (0 until a window has looked); s_auto_wide: px per side */
 static int s_played;                 /* a played run (options_set_played): full_rate_2p=auto is on */
 
 static OptDef *find(const std::string &k)
@@ -115,9 +117,55 @@ static OptDef *find(const std::string &k)
     return nullptr;
 }
 
-/* high_fps takes any rate from 61 to 1000 Hz besides the listed ones, lives any count 1-99 */
+/* ---- widescreen's shapes: W:H or W:H-gameplay, 16:10 to 20:9 ------------------------------------
+   Each is a view of 320 + 2 x margin px by 224, square pixels: 352 (16:10), 400 (16:9), 480 (19.5:9),
+   496 (20:9). The margins are whole tiles, so the streamer and the VDP's 16-px columns stay aligned. */
+#define WS_MARGIN_16_9 40
+static const struct { int margin; const char *name; } k_aspects[] = { { 16, "16:10" }, { 40, "16:9" }, { 80, "19.5:9" }, { 88, "20:9" } };
+
+static int aspect_margin(double w, double h)   /* the nearest view to the shape, the narrowest and widest kept */
+{
+    int m = (int)((224.0 * w / h - 320.0) / 16.0 + 0.5) * 8;
+    return m < 16 ? 16 : m > 88 ? 88 : m;
+}
+
+static bool aspect_parse(const std::string &v, int *margin, int *gameplay)
+{
+    int w = 0, tenth = 0, h = 0, n = 0;   /* W may have one decimal (19.5:9); no locale's strtod */
+    if (v.empty() || !isdigit((unsigned char)v[0])) return false;
+    if ((sscanf(v.c_str(), "%4d.%1d:%4d%n", &w, &tenth, &h, &n) != 3 || !n) &&
+        (tenth = n = 0, sscanf(v.c_str(), "%4d:%4d%n", &w, &h, &n) != 2 || !n)) return false;
+    std::string rest = v.substr((size_t)n);
+    double a = h > 0 && tenth >= 0 ? (w + tenth / 10.0) / h : 0;
+    if ((!rest.empty() && rest != "-gameplay") || a < 1.6 - 1e-9 || a > 20.0 / 9 + 1e-9) return false;
+    *margin = aspect_margin(a, 1);
+    *gameplay = !rest.empty();
+    return true;
+}
+static bool aspect_gameplay(const std::string &v)
+{
+    int m = 0, g = 0;
+    return aspect_parse(v, &m, &g) && g;
+}
+static std::string aspect_plain(const std::string &v) { return v.substr(0, v.find('-')); }
+
+std::string options_aspect_name(int margin)
+{
+    for (const auto &e : k_aspects)
+        if (e.margin == margin) return e.name;
+    int a = 320 + 2 * margin, b = 224;   /* another shape: the view's own size, reduced (parses back to it) */
+    while (b) { int t = a % b; a = b; b = t; }
+    return std::to_string((320 + 2 * margin) / a) + ":" + std::to_string(224 / a);
+}
+
+/* high_fps takes any rate from 61 to 1000 Hz besides the listed ones, lives any count 1-99, widescreen any
+   shape from 16:10 to 20:9 */
 static bool valid(const OptDef &d, const std::string &v)
 {
+    if (!strcmp(d.name, "widescreen")) {
+        int m, g;
+        if (aspect_parse(v, &m, &g)) return true;
+    }
     for (int i = 0; d.values[i]; i++)
         if (v == d.values[i]) return true;
     if (!strcmp(d.name, "shader_preset"))   /* a path: one line, and no comma (--options K=V,K=V) */
@@ -146,8 +194,9 @@ static int s_old_gameplay = -1;
 static void take_old_gameplay(void)
 {
     std::string &w = find("widescreen")->value;
-    if (s_old_gameplay == 1 && w == "16:9") w = "16:9-gameplay";
-    else if (s_old_gameplay == 0 && w == "16:9-gameplay") w = "16:9";
+    int m, g;
+    if (s_old_gameplay == 1 && aspect_parse(w, &m, &g) && !g) w += "-gameplay";
+    else if (s_old_gameplay == 0 && aspect_gameplay(w)) w = aspect_plain(w);
     if (w != "auto") s_old_gameplay = -1;
 }
 
@@ -213,8 +262,13 @@ static void apply(void)
     const std::string &hf = find("high_fps")->value, &ws = find("widescreen")->value;
     g_opt.high_fps = hf == "auto" ? s_auto_hz : atoi(hf.c_str());
     g_opt.pacing = find("pacing")->value != "timer";
-    g_opt.widescreen = ws == "auto" ? s_auto_wide : ws != "0";
-    g_opt.widescreen_gameplay = ws == "16:9-gameplay";
+    int margin = 0, gameplay = 0;
+    if (ws == "auto") margin = s_auto_wide;
+    else if (ws != "0") aspect_parse(ws, &margin, &gameplay);
+    g_opt.widescreen = margin != 0;
+    if (margin) g_opt.ws_margin = margin;   /* off: the shape F10 comes back to stays */
+    else if (!g_opt.ws_margin) g_opt.ws_margin = s_auto_wide ? s_auto_wide : WS_MARGIN_16_9;
+    g_opt.widescreen_gameplay = gameplay;
     const std::string &l = find("lives")->value;
     g_opt.lives = l == "inf" ? -1 : atoi(l.c_str());
     g_opt.magneto = find("magneto")->value == "1";
@@ -249,7 +303,7 @@ static std::string effective(const OptDef &d)
 {
     if (d.value != "auto") return d.value;
     if (!strcmp(d.name, "high_fps")) return std::to_string(g_opt.high_fps);
-    if (!strcmp(d.name, "widescreen")) return g_opt.widescreen ? "16:9" : "0";
+    if (!strcmp(d.name, "widescreen")) return g_opt.widescreen ? options_aspect_name(g_opt.ws_margin) : "0";
     if (!strcmp(d.name, "full_rate_2p")) return g_opt.full_rate_2p ? "1" : "0";
     return d.value;
 }
@@ -276,7 +330,7 @@ std::string options_effective_json(void)
 void options_settle_old_gameplay(bool wide)
 {
     if (s_old_gameplay == 1 && wide && find("widescreen")->value == "auto") {
-        find("widescreen")->value = "16:9-gameplay";
+        find("widescreen")->value = options_aspect_name(s_auto_wide ? s_auto_wide : WS_MARGIN_16_9) + "-gameplay";
         apply();
     }
     s_old_gameplay = -1;
@@ -284,19 +338,24 @@ void options_settle_old_gameplay(bool wide)
 
 /* The display the window opens on (host_sdl.cpp): w x h desktop pixels, refresh in Hz (0 = unknown).
    high_fps=auto: its rate when over 61 Hz (one under a common rate, as 143 for 143.98, rounds up),
-   else off; widescreen=auto: 16:9 when it is wider than 3:2 (16:10, 16:9, ultrawide), else off.
+   else off; widescreen=auto: its own shape when it is wider than 3:2 (at most 20:9), else off.
    Anything unknown leaves the original picture. aspect=false: only the rate (a later display). */
+int options_auto_margin(int w, int h) { return w > 0 && h > 0 && w * 2 > h * 3 ? aspect_margin(w, h) : 0; }
+
 void options_detect_display(int w, int h, int hz, bool aspect)
 {
     static const int common[] = { 60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 280, 360, 480 };
     for (int c : common)
         if (hz + 1 == c) hz = c;
     s_auto_hz = hz > 61 && hz <= 1000 ? hz : 0;
-    if (aspect) s_auto_wide = w > 0 && h > 0 && w * 2 > h * 3;
+    if (aspect) s_auto_wide = options_auto_margin(w, h);
     if (aspect && w > 0 && h > 0) options_settle_old_gameplay(s_auto_wide != 0);
     const std::string &hf = find("high_fps")->value, &ws = find("widescreen")->value;
     if (hf == "auto") g_opt.high_fps = s_auto_hz;
-    if (aspect && ws == "auto") g_opt.widescreen = s_auto_wide;
+    if (aspect && ws == "auto") {
+        g_opt.widescreen = s_auto_wide != 0;
+        g_opt.ws_margin = s_auto_wide ? s_auto_wide : WS_MARGIN_16_9;
+    }
     fprintf(stderr, "[native] display %dx%d at %d Hz: high_fps %s, widescreen %s\n", w, h, hz,
             effective(*find("high_fps")).c_str(), effective(*find("widescreen")).c_str());
 }
@@ -319,7 +378,7 @@ static void print_json(void)
 }
 
 /* Played runs (host_sdl.cpp, R1 "keys for the two presentation options"): F9 turns high_fps off
-   and back to its rate (144 if none was given); F10 asks for the 16:9 view on or off, which takes
+   and back to its rate (144 if none was given); F10 asks for the wide view on or off, which takes
    effect at the next screen (widescreen.cpp: the camera, the streamer and what activates follow it,
    so it starts with a scene). */
 void options_toggle_high_fps(void)
@@ -333,17 +392,18 @@ void options_toggle_high_fps(void)
     host_osd(g_opt.high_fps ? ("HIGH FPS: " + std::to_string(g_opt.high_fps)).c_str() : "HIGH FPS: OFF");
 }
 
-/* Online the 16:9 view is the host's with widescreen=16:9-gameplay (R10: it changes what activates and the
+/* Online the wide view is the host's with widescreen=W:H-gameplay (R10: it changes what activates and the
    camera's limits); presentation only it is each seat's own (phase 7 R12) and F10 works */
 void options_toggle_widescreen(void)
 {
     if (netplay_enabled() && g_opt.widescreen_gameplay) {
-        fprintf(stderr, "[native] F10: the 16:9 view is the host's in a netplay session with widescreen=16:9-gameplay\n");
-        host_osd("16:9 GAMEPLAY SET BY HOST");
+        std::string a = options_aspect_name(g_opt.ws_margin);
+        fprintf(stderr, "[native] F10: the %s view is the host's in a netplay session with widescreen=%s-gameplay\n", a.c_str(), a.c_str());
+        host_osd((a + " GAMEPLAY SET BY HOST").c_str());
         return;
     }
     if (g_opt.widescreen_gameplay) capture_record_f10();   /* the view changes this game: the recording replays it */
-    host_osd(ws_request_toggle() ? "16:9 FROM THE NEXT SCREEN" : "4:3 FROM THE NEXT SCREEN");
+    host_osd(((ws_request_toggle() ? options_aspect_name(g_opt.ws_margin) : "4:3") + " FROM THE NEXT SCREEN").c_str());
 }
 
 /* scaling (host_sdl.cpp draw): F4 goes through the three in the table's order */
@@ -362,17 +422,17 @@ void options_toggle_scaling(void)
     host_osd(said[m]);
 }
 
-/* F10's change at a new screen: off, and back on to the 16:9 the run has (g_opt.widescreen_gameplay stays) */
+/* F10's change at a new screen: off, and back on to the shape the run has (g_opt.widescreen_gameplay stays) */
 void options_set_widescreen(int on)
 {
-    find("widescreen")->value = !on ? "0" : g_opt.widescreen_gameplay ? "16:9-gameplay" : "16:9";
+    find("widescreen")->value = !on ? "0" : options_aspect_name(g_opt.ws_margin) + (g_opt.widescreen_gameplay ? "-gameplay" : "");
     g_opt.widescreen = on;
 }
 
 /* Netplay (phase 7 R10, R12): the options that change the game are the host's, sealed into the
    session; each player keeps the presentation ones: high_fps, music_voices, sample_retime,
    sample_smooth, fm_chip and fm_filter (the sound only: not in the canonical digest), and widescreen unless the
-   host's is 16:9-gameplay (then it is in the text, and only with that value). The text is `k=v,...` in
+   host's is a -gameplay one (then it is in the text, and only with that value). The text is `k=v,...` in
    table order. */
 static bool presentation_only(const OptDef &d, bool ws_gameplay)
 {
@@ -384,9 +444,31 @@ static bool presentation_only(const OptDef &d, bool ws_gameplay)
            (!strcmp(d.name, "widescreen") && !ws_gameplay);
 }
 
+/* What a session shares, the host's: the options changed from the original game's, in words (the launcher's
+   Online page, and on each joiner's screen as the game starts: netplay.cpp shared_notice). brief: in few
+   letters, for the game's own picture. Empty: the original game, each player's view their own. */
+std::vector<std::string> options_shared(bool brief)
+{
+    std::vector<std::string> v;
+    if (g_opt.widescreen && g_opt.widescreen_gameplay) v.push_back(options_aspect_name(g_opt.ws_margin) + " wide gameplay");
+    if (g_opt.players > 2) v.push_back("up to " + std::to_string(g_opt.players) + " players");
+    const std::string &st = find("start_stage")->value, &ch = find("start_char")->value;
+    if (st != "0") {
+        std::string s = st;
+        for (char &c : s) if (c == '_') c = ' ';
+        v.push_back("start at " + s);
+    }
+    if (g_opt.lives) v.push_back(g_opt.lives < 0 ? "infinite lives" : std::to_string(g_opt.lives) + (g_opt.lives == 1 ? " life" : " lives"));
+    if (g_opt.magneto) v.push_back(brief ? "magneto" : "Magneto from the start");
+    if (ch != "0") v.push_back("player 1 starts as " + ch);
+    if (g_opt.magneto_flight) v.push_back(brief ? "magneto flies" : "Magneto moves while hovering");
+    if (g_opt.select_idles) v.push_back(brief ? "select idles" : "idle animations on the player select");
+    return v;
+}
+
 std::string options_game_text(void)
 {
-    bool ws_gameplay = find("widescreen")->value == "16:9-gameplay";
+    bool ws_gameplay = aspect_gameplay(find("widescreen")->value);
     std::string o;
     for (const OptDef &d : s_defs)
         if (!presentation_only(d, ws_gameplay))   /* auto as the host resolved it: a guest's display must not decide */
@@ -425,14 +507,14 @@ bool options_adopt_game(const std::string &text)
         OptDef *d = eq == std::string::npos ? nullptr : find(kv.substr(0, eq));
         if (!d || !valid(*d, kv.substr(eq + 1))) return false;
         kvs.emplace_back(d, kv.substr(eq + 1));
-        if (!strcmp(d->name, "widescreen")) ws_gameplay = kvs.back().second == "16:9-gameplay";
+        if (!strcmp(d->name, "widescreen")) ws_gameplay = aspect_gameplay(kvs.back().second);
     }
     for (const auto &kv : kvs)
         if (presentation_only(*kv.first, ws_gameplay)) return false;
     for (const auto &kv : kvs) kv.first->value = kv.second;
     s_old_gameplay = -1;
     std::string &w = find("widescreen")->value;
-    if (!ws_gameplay && w == "16:9-gameplay") w = "16:9";   /* the host plays as in 4:3: this seat's wide view is the picture only */
+    if (!ws_gameplay && aspect_gameplay(w)) w = aspect_plain(w);   /* the host plays as in 4:3: this seat's wide view is the picture only */
     apply();
     return true;
 }

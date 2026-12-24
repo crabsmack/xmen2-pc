@@ -41,10 +41,10 @@ void BigBio_SpitUpdateAll(void)
 		py = spit->y >> 8;
 		px = spit->x >> 8;
 		if (spit->vx < 0) {
-			if (px < g_CameraX - 20)
+			if (px < g_CameraX - ACT_FAR_R(20))
 				dead = 1;
 		} else {
-			if (px > g_CameraX + 340)
+			if (px > g_CameraX + ACT_FAR_R(340))
 				dead = 1;
 		}
 		for (n = 0; n < GROUP_N; ++n) {

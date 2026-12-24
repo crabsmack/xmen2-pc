@@ -33,7 +33,7 @@ char Beast_ShockwaveStep(register s16 *px, s16 *py, register SprInst *spr, char 
 			Explosion_Spawn(ahead << 8, y << 8, priority);
 			return 1;
 		}
-		if (*px - g_CameraX > 0x17C)
+		if (*px - g_CameraX > ACT_FAR_R(0x17C))
 			return 1;
 	} else {
 		short type = hitsEnemies ? 9 : 4;
@@ -47,7 +47,7 @@ char Beast_ShockwaveStep(register s16 *px, s16 *py, register SprInst *spr, char 
 			Explosion_Spawn(ahead << 8, y << 8, priority);
 			return 1;
 		}
-		if (*px - g_CameraX < -0x3C)
+		if (*px - g_CameraX < ACT_FAR_L(-0x3C))
 			return 1;
 	}
 	return 0;

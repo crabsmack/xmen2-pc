@@ -334,14 +334,16 @@ press quit
     # on the session ("[netplay] seat I of 2 ... sealed"); then each is stopped by its own PID
     d12 = out / "handoff"
     code_file = d12 / "code.txt"
-    h = start_case(exe, d12 / "host", f"rom {rom}\ntab online\nmode host\nfield players 2\nfield port 7150\npress host\n"
+    # ... and the joiner, on a 4:3 view of its own, is told what the host's settings give it as its game starts
+    h = start_case(exe, d12 / "host", f"rom {rom}\nset widescreen 20:9-gameplay\nset lives inf\ntab online\nmode host\nfield players 2\nfield port 7150\n"
+                   f"shot {shots / '14_host_settings.bmp'}\npress host\n"
                    f"wait open\ncode-to {code_file}\n", room_env(7150), dry=False)
     t0 = time.time()
     while not code_file.exists() and h.poll() is None and time.time() - t0 < 30:
         time.sleep(0.05)
     code = code_file.read_text().strip() if code_file.exists() else ""
-    j = start_case(exe, d12 / "join", f"rom {rom}\ntab online\nmode join\nfield code {code}\npress join\n", room_env(7150),
-                   dry=False)
+    j = start_case(exe, d12 / "join", f"rom {rom}\ntab online\nmode join\nfield code {code}\nshot {shots / '15_join_settings.bmp'}\npress join\n",
+                   room_env(7150), dry=False)
     logs = {}
     time.sleep(25)   # the room (a second once full), both games' boot, the session's handshake
     sealed = {}
@@ -351,6 +353,9 @@ press quit
         so, se = p.communicate()
         logs[name] = se
         sealed[name] = re.search(r"^\[netplay\] seat \d of 2 \(lan\), sealed", se, re.M) is not None
+    shown = re.findall(r"^\[netplay\] the host's settings, shown: (.*)$", logs["join"], re.M)
+    check("the host's settings shown to the joiner", shown == ["20:9 WIDE GAMEPLAY, INFINITE LIVES"]
+          and "settings, shown" not in logs["host"] and "widescreen=20:9-gameplay" in logs["join"], f"{shown}")
     check("code hand-off: the games connect", all(sealed.values()), f"sealed {sealed}"
           + ("" if all(sealed.values()) else f"\nhost: {logs['host'][-400:]}\njoin: {logs['join'][-400:]}"))
 

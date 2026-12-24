@@ -108,10 +108,14 @@ const std::vector<Shown> &shown_table()
 {
     static const std::vector<Shown> t = {
         {"widescreen", "Picture", "Aspect ratio",
-         "A 16:9 view in the stages; the game plays as in 4:3 (the Cerebro screens stay 4:3). With wide gameplay, enemies "
-         "also wake and appear across the wide view, and the camera keeps it inside the stage. Auto: 16:9 on a display wider "
-         "than 3:2. F10 switches it while playing.",
-         {{"auto", "Auto (follow the display)"}, {"0", "4:3 (original)"}, {"16:9", "16:9"}, {"16:9-gameplay", "16:9 with wide gameplay"}},
+         "A wide view in the stages; the game plays as in 4:3 (the Cerebro screens stay 4:3). With wide gameplay, enemies "
+         "also wake and appear across the wide view, and the camera keeps it inside the stage. Auto: your display's own shape, "
+         "from 16:10 to 20:9 (4:3 when it is no wider than 3:2). F10 switches it while playing.",
+         {{"auto", "Auto (follow the display)"}, {"0", "4:3 (original)"},
+          {"16:10", "16:10 (Steam Deck)"}, {"16:10-gameplay", "16:10 with wide gameplay"},
+          {"16:9", "16:9"}, {"16:9-gameplay", "16:9 with wide gameplay"},
+          {"19.5:9", "19.5:9 (phones)"}, {"19.5:9-gameplay", "19.5:9 with wide gameplay"},
+          {"20:9", "20:9 (phones)"}, {"20:9-gameplay", "20:9 with wide gameplay"}},
          false, "0"},
         {"high_fps", "Picture", "Frame rate",
          "Frames in between the game's own for a 120/144/165/240 Hz display. Auto: the display's rate when it is over "
@@ -218,7 +222,10 @@ std::string help_text(const Shown *sh)
 std::string auto_here(const char *key)
 {
     if (!strcmp(key, "full_rate_2p")) return "1";   /* auto: on in every played run, which the launcher starts */
-    if (!strcmp(key, "widescreen") && g_disp_w > 0 && g_disp_h > 0) return g_disp_w * 2 > g_disp_h * 3 ? "16:9" : "0";
+    if (!strcmp(key, "widescreen") && g_disp_w > 0 && g_disp_h > 0) {
+        int m = options_auto_margin(g_disp_w, g_disp_h);
+        return m ? options_aspect_name(m) : "0";
+    }
     if (!strcmp(key, "high_fps") && g_disp_hz > 0) {
         static const int common[] = {60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 280, 360, 480};
         int hz = g_disp_hz;
@@ -234,7 +241,7 @@ std::string value_label(int i, const std::string &v)
     const char *key = options_name(i);
     if (v == "auto") {   /* say what it comes to here */
         std::string a = auto_here(key);
-        if (!strcmp(key, "widescreen") && !a.empty()) return a == "0" ? "Auto (4:3 on this display)" : "Auto (16:9 on this display)";
+        if (!strcmp(key, "widescreen") && !a.empty()) return a == "0" ? "Auto (4:3 on this display)" : "Auto (" + a + " on this display)";
         if (!strcmp(key, "high_fps") && !a.empty()) return a == "0" ? "Auto (off: a 60 Hz display)" : "Auto (" + a + " Hz on this display)";
         if (!strcmp(key, "full_rate_2p")) return "Auto (on)";
     }
@@ -627,7 +634,7 @@ void play_page(State &S)
         ImGui::TableSetColumnIndex(1);
         ImGui::TextUnformatted(touch ? "The button at the top left: the menu (quick saves, picture, this launcher, quit)"
                                : ANDROID_UI ? "Back or Select: the menu (quick saves, picture, this launcher, quit)"
-                                            : "F4 scaling, F8 shader, F9 frame rate, F10 16:9, F11 fullscreen, Esc quit");
+                                            : "F4 scaling, F8 shader, F9 frame rate, F10 wide view, F11 fullscreen, Esc quit");
         /* quick saves and rewind (rewind.cpp): Rewind's inputs are player 1's (Controls page) */
         std::string rk = controls_summary(0, rw, 1, true), rp = controls_summary(0, rw, 1, false), how;
         if (rk != "-") how = rk;
@@ -1136,6 +1143,23 @@ void join_code_page(State &S)
     }
 }
 
+/* the Host page: what every player gets of the host's settings, before anyone joins */
+void shared_settings(void)
+{
+    std::string all;
+    for (const std::string &s : options_shared(false)) all += (all.empty() ? "" : ", ") + s;
+    ImGui::PushTextWrapPos(0);
+    if (all.empty())
+        ImGui::TextColored(C_DIM, "Every player gets the original game's settings. The picture and the sound stay each player's own.");
+    else
+        ImGui::TextColored(C_TITLE, "Every player gets your settings: %s.", all.c_str());
+    if (g_opt.widescreen && g_opt.widescreen_gameplay)
+        ImGui::TextColored(C_DIM, "The other players see your %s view too, with black bars if their screen is another shape. For each "
+                                  "player's own view, choose an aspect ratio without wide gameplay on the Options page.",
+                           options_aspect_name(g_opt.ws_margin).c_str());
+    ImGui::PopTextWrapPos();
+}
+
 void online_page(State &S)
 {
     ImGui::BeginDisabled(S.room || S.join);
@@ -1184,7 +1208,7 @@ void online_page(State &S)
             if (S.host_players > 2) ImGui::TextColored(C_DIM, "Seats: player 2 joins as seat 1, player 3 as seat 2, player 4 as seat 3.");
             ImGui::TextColored(C_DIM, "Start yours first; it waits for the others until they connect (Esc stops it).");
         }
-        if (!S.room) ImGui::TextColored(C_DIM, "Your game options (Gameplay, Cheats) apply to every player; picture and sound stay each player's own.");
+        shared_settings();
     } else {
         ImGui::SeparatorText("Join");
         if (S.connection != CONN_CODE) {
@@ -1217,7 +1241,11 @@ void online_page(State &S)
         }
         ImGui::Spacing();
         if (!S.join) {
-            ImGui::TextColored(C_DIM, "The host's game options apply; your picture and sound options stay yours.");
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextColored(C_DIM, "The host's Gameplay options, Cheats and wide gameplay view apply to you too: the game lists them "
+                                      "when it starts. If the host's view is another shape than your screen, you get black bars. The "
+                                      "rest of the picture and the sound stay yours.");
+            ImGui::PopTextWrapPos();
             ImGui::TextColored(C_DIM, "Everyone needs the same version of the game%s%s%s.", XMEN2_VERSION[0] ? " (this one: " : "",
                                XMEN2_VERSION, XMEN2_VERSION[0] ? ")" : "");
         }

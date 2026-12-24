@@ -178,7 +178,12 @@ def main() -> int:
             ("widescreen=16:9", "", "", "16:9"),
             ("widescreen_gameplay=1", "", wide, "16:9-gameplay"),
             ("widescreen_gameplay=1", "", square, "0"),
-            ("", "", wide, "16:9")):
+            ("", "", wide, "16:9"),
+            ("", "", "1280,800,60", "16:10"), ("", "", "2340,1080,60", "19.5:9"), ("", "", "2400,1080,60", "20:9"),
+            ("", "", "3440,1440,60", "20:9"),   # wider than 20:9: the widest view
+            ("widescreen_gameplay=1", "", "2400,1080,60", "20:9-gameplay"),
+            ("widescreen=19.5:9", "widescreen_gameplay=1", "", "19.5:9-gameplay"),
+            ("widescreen=1280:800-gameplay", "", "", "1280:800-gameplay")):
         (exe.parent / "xmen2.ini").write_text(f"[options]\n{ini}\n")
         opts = ["--options", opt] if opt else []
         if disp:   # auto: a window decides it
@@ -190,7 +195,7 @@ def main() -> int:
             got = json.loads(r.stdout)["effective"].get("widescreen") if r.returncode == 0 else r.stderr[-200:]
         if got != want:
             bad.append(f"{ini!r} + {opt!r} on {disp or 'no display'}: {got}, want {want}")
-    report("settings", not bad, "; ".join(bad) or "9 of 9 combinations")
+    report("settings", not bad, "; ".join(bad) or "16 of 16 combinations")
 
     print("12/12 pass" if not fails else f"failed: {', '.join(fails)}")
     return 1 if fails else 0

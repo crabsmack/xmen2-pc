@@ -11,11 +11,11 @@ void FlyBrood_EnterFromSide(FlyBrood *self, char fromLeft)
 {
 	self->headingRight = fromLeft;
 	if (fromLeft) {
-		self->x = (g_CameraX - 0x20) << 8;
+		self->x = (g_CameraX - ACT_FAR_R(0x20)) << 8;
 		self->y = (g_CameraY + 0x82) << 8;
 		self->spr.flags &= ~0x10;
 	} else {
-		self->x = (g_CameraX + 0x160) << 8;
+		self->x = (g_CameraX + ACT_FAR_R(0x160)) << 8;
 		self->y = (g_CameraY + 0x82) << 8;
 		self->headingRight = 0;
 		self->spr.flags |= 0x10;

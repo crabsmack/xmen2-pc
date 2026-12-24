@@ -219,7 +219,8 @@ static void draw_entry(const uint8_t *e, int k, const GVDP *v, const GVDPSpriteL
 {
     int y = (int)((e[0] << 8 | e[1]) & 0x1FF) - 128, size = e[2];
     uint16_t attr = (uint16_t)(e[4] << 8 | e[5]);
-    int x = (int)((e[6] << 8 | e[7]) & 0x1FF) - 128;
+    int xw = e[6] << 8 | e[7];   /* wider than 16:9 the whole word, as the renderer reads its own table's */
+    int x = (gvdp_signed_sprite_x() ? (int)(int16_t)xw : xw & 0x1FF) - 128;
     bool hud = k && (attr & 0x7FF) >= 0x7D0 && (attr & 0x7FF) < 0x7E8;
     if (!hud)   /* R8: a panel stays at the screen's edge */
         x -= ws_render_shift();

@@ -1,9 +1,11 @@
-/* widescreen.cpp - the native runner's 16:9 view (xmen2disasm docs/phases/P6-enhance.md R5-R7, E5):
+/* widescreen.cpp - the native runner's wide views (xmen2disasm docs/phases/P6-enhance.md R5-R7, E5):
  * which screens go wide, the margin the game's native branches read, the renderer's margins, and
  * the measurements phase.py 6 reads (the `ws` counters: the terrain check, lost sprites, the HUD).
  *
- * The view is 400x224: 40 px beside each side of the original 320 (square pixels, as the host
- * shows them: 224 x 16 / 9 = 398). A screen is wide or 4:3 by the name of the running scene
+ * The view is 400x224 at 16:9: 40 px beside each side of the original 320 (square pixels, as the host
+ * shows them: 224 x 16 / 9 = 398). The other shapes (g_opt.ws_margin) are 16 px a side at 16:10, 80 at
+ * 19.5:9 and 88 at 20:9; past 16:9 the name tables and the sprites' 9-bit x are too narrow ("wider than
+ * 16:9" below). A screen is wide or 4:3 by the name of the running scene
  * (g_SceneTable[g_SceneIndex], P6-enhance.md "Screen id"); s_screens says which, and
  * game/widescreen_screens.toml says why (E5 compares the two). Everything here reads the game's
  * state through the 68000's view of memory (xm_ram_peek8, the ROM), never the C's variables, so
@@ -21,19 +23,28 @@ extern "C" {
 #include "native.h"
 #include "state.h"
 
-#define WS_MARGIN 40           /* px per side: 320 + 2 x 40 = 400 */
-static int s_margin = -1;        /* XMEN2_WS_MARGIN=n: another margin, for diagnosing (0: the 4:3 view, checked) */
-
 static int ws_margin(void)
 {
-    if (s_margin < 0) {
-        const char *e = getenv("XMEN2_WS_MARGIN");
-        s_margin = e && *e ? atoi(e) : WS_MARGIN;
-        if (s_margin < 0 || s_margin > 96) s_margin = WS_MARGIN;
-    }
-    return s_margin;
+    /* XMEN2_WS_MARGIN=n: another margin, for diagnosing (0: the 4:3 view, checked) */
+    static const char *e = getenv("XMEN2_WS_MARGIN");
+    static const int forced = e && *e && atoi(e) >= 0 && atoi(e) <= 96 ? atoi(e) : -1;
+    return forced >= 0 ? forced : g_opt.ws_margin;
 }
-#define WS_CANVAS (320 + 2 * WS_MARGIN)
+int ws_canvas_width(void) { return 320 + 2 * ws_margin(); }
+
+/* Wider than 16:9 (19.5:9, 20:9): the picture takes more than the console's hardware can address.
+   - The planes. A name table is 512 px round and the streamer keeps 512 px of the map in it. The view is up
+     to 496, but the render camera (R8) can move it a margin to a side, and high_fps's frames in between
+     show it where the camera was: a column the name table doesn't hold comes from the level's map
+     (plane_hook, "far" cells). Whatever the name table does hold is drawn from it, tiles the game
+     rewrote included. Only on lines whose original 320 px lie inside what is held: any other line's picture
+     is the plane's own repeat.
+   - Sprite x. The VDP's 9 bits end at screen x 383; the view ends at 407. The renderer reads the x word whole
+     (gvdp_set_signed_sprite_x).
+   At 16:9 and 16:10 none of this runs, and the picture is made as it was. */
+#define WS_MARGIN_16_9 40
+#define STREAM_MAX 92          /* px a side the streamer can keep drawn (Map_StreamColumns' 184 / 2) */
+static bool far_view(int m) { return m > STREAM_MAX / 2; }
 
 /* ---- the game's memory, as the 68000 sees it --------------------------------------------- */
 
@@ -127,9 +138,10 @@ static int view_margin(void)
 static int s_shift;           /* the shift of the frame being rendered (ws_frame_setup) */
 static int s_rx_l, s_rx_r;    /* the level's showable [L, R) at that frame (bars) */
 
-static int shift_max(int m)   /* the streamer keeps at most 92 px a side drawn (Map_StreamColumns' 184) */
+static int shift_max(int m)   /* what the streamer keeps drawn past the margin; far cells need no streamer */
 {
-    int k = 92 - m;
+    if (far_view(m)) return m;
+    int k = STREAM_MAX - m;
     return k < 0 ? 0 : k < m ? k : m;
 }
 
@@ -157,7 +169,8 @@ extern "C" int plat_ws_view(void)
 {
     int m = view_margin();
     if (!m || g_opt.widescreen_gameplay) return m;
-    return m + shift_max(m);
+    int s = m + shift_max(m);
+    return s < STREAM_MAX ? s : STREAM_MAX;
 }
 extern "C" int plat_ws_left(void)
 {
@@ -173,10 +186,30 @@ extern "C" int plat_ws_right(void)
 /* the gameplay margin (R6: objects activate across the wide view; 0 under R8, presentation only) */
 extern "C" int plat_ws_act(void) { return g_opt.widescreen_gameplay ? view_margin() : 0; }
 
+/* what a view wider than 16:9 adds to its 40 px: ACT_FAR_L/R and VIEW_FAR_L/R, for the places whose own
+   bounds (20 to 100 px past the 320) lie outside the 16:9 view but inside a wider one. 0 up to 16:9. */
+extern "C" int plat_ws_act_far(void)
+{
+    int m = plat_ws_act();
+    return m > WS_MARGIN_16_9 ? m - WS_MARGIN_16_9 : 0;
+}
+extern "C" int plat_ws_view_far(int right)
+{
+    int m = view_margin();
+    if (m <= WS_MARGIN_16_9) return 0;
+    int v = (right ? plat_ws_right() : plat_ws_left()) - WS_MARGIN_16_9;
+    return v > 0 ? v : 0;
+}
+
 /* the HUD's margin: the view's on each side. The HUD is written at the start of a logic frame, before
    the camera moves, so it can't know the frame's shift; the render camera leaves its sprites instead
-   (shift_vram), and they stay at the screen's edges. */
-extern "C" int plat_ws_hud(void) { return view_margin(); }
+   (shift_vram), and they stay at the screen's edges. In a wider view than 16:9 they stay at 16:9's place,
+   clear of a phone's camera hole and rounded corners. */
+extern "C" int plat_ws_hud(void)
+{
+    int m = view_margin();
+    return m < WS_MARGIN_16_9 ? m : WS_MARGIN_16_9;
+}
 
 /* ---- counters ------------------------------------------------------------------------------- */
 
@@ -243,61 +276,168 @@ static void expected(const PlaneMap &pm, int tx, int ty, uint16_t *want, uint16_
     *alt = (c & 1) ? (uint16_t)lw : (uint16_t)(lw >> 16);
 }
 
+/* a plane as the game's streamer has it: the map, the first column and row held (64 x 32 cells of the map
+   are in the name table), and the name table's column and row of map tile 0, less the cells held */
+struct PlaneState {
+    PlaneMap pm;
+    int sx0, sy0, ax, ay;
+    bool narrow, wrapx, wrapy;
+};
+
+static bool plane_state(bool plane_a, PlaneState *p)
+{
+    int sx, sy, adjx, adjy;
+    if (plane_a) {
+        p->pm = { m32(0xFFC77C) & 0xFFFFFFu, m32(0xFFC75A) & 0xFFFFFFu, m32(0xFFC78E) & 0xFFFFFFu,
+                  s16at(0xFFC792), s16at(0xFFC788), m16(0xFFC796) };
+        sx = s16at(0xFFC736); sy = s16at(0xFFC734); adjx = s16at(0xFFC72E); adjy = s16at(0xFFC72C);
+        p->narrow = m8(0xFFEE10) != 0; p->wrapx = p->wrapy = false;
+    } else {
+        if (!m8(0xFFC79C)) return false;   /* no BG map */
+        p->pm = { m32(0xFFC778) & 0xFFFFFFu, m32(0xFFC774) & 0xFFFFFFu, m32(0xFFC78A) & 0xFFFFFFu,
+                  s16at(0xFFC786), s16at(0xFFC784), m16(0xFFC794) };
+        sx = s16at(0xFFC732); sy = s16at(0xFFC730); adjx = s16at(0xFFC72A); adjy = s16at(0xFFC728);
+        p->wrapx = m8(0xFFC74C) != 0; p->wrapy = m8(0xFFC74A) != 0;
+        p->narrow = !p->wrapx && m8(0xFFEE12) != 0;   /* g_BgNarrow */
+    }
+    p->sx0 = sx >> 3; p->sy0 = sy >> 3;
+    p->ax = p->sx0 + (adjx >> 3); p->ay = p->sy0 + (adjy >> 3);
+    return p->pm.map && p->pm.defs && p->pm.rows && p->pm.w > 0 && p->pm.h > 0;
+}
+
+/* ---- wider than 16:9: map columns the name table doesn't hold ---------------------------------- */
+
+/* On a line scrolled by hs: the map x at screen x 0, if the original 320 px all lie in the 512 the name
+   table holds. False: no far cells on the line, the plane repeats there as it does in 4:3. */
+static bool line_map_x(const PlaneState &p, int hs, int *x0)
+{
+    int px = (160 - hs) & 511;
+    int at = (p.sx0 + (((px >> 3) - p.ax) & 63)) * 8 + (px & 7) - 160;
+    *x0 = at;
+    return at >= p.sx0 * 8 && at + 320 <= p.sx0 * 8 + 512;
+}
+static bool held(const PlaneState &p, int mapx) { return mapx >= p.sx0 * 8 && mapx < p.sx0 * 8 + 512; }
+
+static PlaneState s_far[2];     /* the frame's planes A and B: read by the renderer's threads, set between frames */
+static bool s_far_on[2];
+static int s_far_m;             /* the margin; 0: no far cells this frame */
+/* XMEN2_WS_FAR, for the checks: 0 = never, all = every margin cell from the map, held ones too (the same
+   picture, but where the game rewrote tiles in the name table alone) */
+static const char *s_far_env = getenv("XMEN2_WS_FAR");
+static const bool s_far_all = s_far_env && !strcmp(s_far_env, "all"), s_far_never = s_far_env && !strcmp(s_far_env, "0");
+
+static int line_hscroll(const GVDP *v, int y, bool plane_a)
+{
+    int hmode = v->reg[11] & 3, hidx = hmode == 0 ? 0 : hmode == 2 ? (y & ~7) : y;
+    return vram16(v, ((uint32_t)(v->reg[13] & 0x3F) << 10) + (uint32_t)hidx * 4u + (plane_a ? 0u : 2u)) & 0x3FF;
+}
+static int column_vscroll(const GVDP *v, int x, bool plane_a)
+{
+    int xc = x < 0 ? 0 : x >= 320 ? 319 : x, b = plane_a ? 0 : 1;
+    return ((v->reg[11] & 4) ? v->vsram[((xc >> 4) * 2 + b) % 40] : v->vsram[b]) & 0x3FF;
+}
+
+/* gvdp_set_plane_hook: the far cells of one line, over what the name table's repeat put there */
+static void plane_hook(const GVDP *v, int line, int total, int offset, uint8_t *a, uint8_t *b)
+{
+    if (!s_far_m || gvdp_interlace_double(v)) return;
+    int ht = ((v->reg[16] >> 4) & 3) == 3 ? 128 : ((v->reg[16] >> 4) & 3) == 1 ? 64 : 32;
+    for (int k = 0; k < 2; k++) {
+        const PlaneState &p = s_far[k];
+        int x0;
+        if (!s_far_on[k] || !line_map_x(p, line_hscroll(v, line, !k), &x0)) continue;
+        uint8_t *out = k ? b : a;
+        int wt = p.pm.w * 4, hh = p.pm.h * 4;
+        for (int side = 0; side < 2; side++) {
+            int x = side ? 320 : -s_far_m, end = side ? 320 + s_far_m : 0;
+            while (x < end) {
+                int mx = x0 + x, n = 8 - (mx & 7);   /* up to the map tile's end (and the 2-cell scroll's column) */
+                if (n > end - x) n = end - x;
+                if (held(p, mx) && !s_far_all) { x += n; continue; }
+                int py = (line + column_vscroll(v, x, !k)) & (ht * 8 - 1);
+                int tx = mx >> 3, ty = p.sy0 + (((py >> 3) - p.ay) & 31);
+                if (p.wrapx) tx = ((tx % wt) + wt) % wt;
+                if (p.wrapy) ty = ((ty % hh) + hh) % hh;
+                if (tx < 0 || ty < 0 || tx >= wt || ty >= hh) { x += n; continue; }   /* off the map: bars' place */
+                uint16_t w, alt;
+                expected(p.pm, tx, ty, &w, &alt);
+                uint32_t row = (uint32_t)(w & 0x1000 ? 7 - (py & 7) : py & 7), at = (uint32_t)(w & 0x7FF) * 32u + row * 4u;
+                uint32_t bits = (uint32_t)vram16(v, at) << 16 | vram16(v, at + 2);
+                uint8_t pal = (uint8_t)((w >> 13 & 3) * 16), hi = (uint8_t)(w & 0x8000 ? 0x80 : 0);
+                for (int i = 0; i < n; i++, x++, mx++) {
+                    int c = w & 0x800 ? 7 - (mx & 7) : mx & 7, nib = (int)(bits >> (28 - 4 * c)) & 15, xo = x + offset;
+                    if (xo >= 0 && xo < total) out[xo] = (uint8_t)(hi | (nib ? 0x40 : 0) | pal | nib);
+                }
+            }
+        }
+    }
+}
+
+static void far_setup(int m)
+{
+    s_far_m = far_view(m) && !s_far_never && (g_machine.vdp.reg[16] & 3) == 1 && m8(0xFFC79E) ? m : 0;
+    for (int k = 0; k < 2; k++) s_far_on[k] = s_far_m && plane_state(!k, &s_far[k]);
+}
+
 static const bool s_check_all = getenv("XMEN2_WS_CHECK_ALL") && *getenv("XMEN2_WS_CHECK_ALL") == '1';
 
 /* One plane: every cell the view shows (per line: its horizontal scroll, the vertical scroll),
    against the map tile the streamer put there. */
 static void check_plane(const GVDP *v, bool plane_a, int left, int right, int bar_l, int bar_r)
 {
-    PlaneMap pm;
-    int sx, sy, adjx, adjy;
-    bool narrow, wrapx, wrapy;
-    if (plane_a) {
-        pm = { m32(0xFFC77C) & 0xFFFFFFu, m32(0xFFC75A) & 0xFFFFFFu, m32(0xFFC78E) & 0xFFFFFFu,
-               s16at(0xFFC792), s16at(0xFFC788), m16(0xFFC796) };
-        sx = s16at(0xFFC736); sy = s16at(0xFFC734); adjx = s16at(0xFFC72E); adjy = s16at(0xFFC72C);
-        narrow = m8(0xFFEE10) && !left && !right; wrapx = wrapy = false;
-    } else {
-        if (!m8(0xFFC79C)) return;   /* no BG map */
-        pm = { m32(0xFFC778) & 0xFFFFFFu, m32(0xFFC774) & 0xFFFFFFu, m32(0xFFC78A) & 0xFFFFFFu,
-               s16at(0xFFC786), s16at(0xFFC784), m16(0xFFC794) };
-        sx = s16at(0xFFC732); sy = s16at(0xFFC730); adjx = s16at(0xFFC72A); adjy = s16at(0xFFC728);
-        wrapx = m8(0xFFC74C) != 0; wrapy = m8(0xFFC74A) != 0;
-        narrow = !wrapx && m8(0xFFEE12) && !left && !right;   /* g_BgNarrow */
-    }
-    if (!pm.map || !pm.defs || !pm.rows || pm.w <= 0 || pm.h <= 0) return;
+    PlaneState ps;
+    if (!plane_state(plane_a, &ps)) return;
+    const PlaneMap &pm = ps.pm;
+    const bool wrapx = ps.wrapx, wrapy = ps.wrapy, narrow = ps.narrow && !left && !right;
     const uint8_t *reg = v->reg;
     int wt = (reg[16] & 3) == 3 ? 128 : (reg[16] & 3) == 1 ? 64 : 32;
     int ht = ((reg[16] >> 4) & 3) == 3 ? 128 : ((reg[16] >> 4) & 3) == 1 ? 64 : 32;
     uint32_t base = plane_a ? (uint32_t)(reg[2] & 0x38) << 10 : (uint32_t)(reg[4] & 0x07) << 13;
-    uint32_t hbase = (uint32_t)(reg[13] & 0x3F) << 10;
-    int hmode = reg[11] & 3;
-    bool vcol = (reg[11] & 4) != 0;
     int lines = (reg[1] & 0x08) ? 240 : 224;
     int wx = (reg[17] & 0x1F) * 16, wy = (reg[18] & 0x1F) * 8;
     bool wright = (reg[17] & 0x80) != 0, wdown = (reg[18] & 0x80) != 0;
+    const int sh = (right - left) / 2;
     static uint8_t seen[128][128];
     memset(seen, 0, sizeof seen);
     for (int y = 0; y < lines; y++) {
-        int hidx = hmode == 0 ? 0 : hmode == 2 ? (y & ~7) : y;
-        int hs = vram16(v, hbase + (uint32_t)hidx * 4u + (plane_a ? 0u : 2u)) & 0x3FF;
+        int hs = line_hscroll(v, y, plane_a), x0 = 0;
+        /* far cells (plane_hook) are the map's own: what can be wrong is a column past the map's end. The
+           scroll words are the game's again here (unshift_vram): sh is the render camera's shift. */
+        const bool far_line = s_far_m && s_far_on[plane_a ? 0 : 1] && line_map_x(ps, (hs - sh) & 0x3FF, &x0);
+        x0 -= sh;
         bool win_v = wdown ? y >= wy : y < wy;
         for (int x = -left + bar_l; x < 320 + right - bar_r; x++) {
             if (x == 0 && !s_check_all) x = 320;   /* E5: the wide columns (the 320 between are the original's) */
             if (x >= 320 + right - bar_r) break;
             if (plane_a && x >= 0 && x < 320 && (win_v || (wright ? x >= wx : x < wx))) continue;   /* the window plane */
-            int xc = x < 0 ? 0 : x >= 320 ? 319 : x;
-            int vs = vcol ? v->vsram[((xc >> 4) * 2 + (plane_a ? 0 : 1)) % 40] : v->vsram[plane_a ? 0 : 1];
-            int px = (x - hs) & (wt * 8 - 1), py = (y + (vs & 0x3FF)) & (ht * 8 - 1);
+            /* past the background's end the plane repeats, as at 16:9: checked below as any cell of the name table */
+            const bool on_map = wrapx || (x0 + x >= 0 && x0 + x < pm.w * 32);
+            if (far_line && !held(ps, x0 + x) && (plane_a || on_map)) {
+                if ((y & 7) == 0) {
+                    s_terrain_checks++;
+                    int mx = x0 + x;
+                    if (!on_map) {
+                        s_terrain_errors++;
+                        if (s_first_error.empty()) {
+                            char b[160];
+                            snprintf(b, sizeof b, "plane %c line %d x %d: map x %d of %d sync %llu", plane_a ? 'A' : 'B',
+                                     y, x, mx, pm.w * 32, (unsigned long long)machine_frame_no());
+                            s_first_error = b;
+                        }
+                    }
+                }
+                continue;
+            }
+            int px = (x - hs) & (wt * 8 - 1), py = (y + column_vscroll(v, x, plane_a)) & (ht * 8 - 1);
             seen[py >> 3][px >> 3] = 1;
         }
     }
-    int sx0 = sx >> 3, sy0 = sy >> 3, cols = narrow ? 44 : 64;
+    int sx0 = ps.sx0, sy0 = ps.sy0, cols = narrow ? 44 : 64;
     for (int r = 0; r < ht && r < 128; r++)
         for (int c = 0; c < wt && c < 128; c++) {
             if (!seen[r][c]) continue;
-            int tx = sx0 + ((c - (sx0 + (adjx >> 3))) & 63);
-            int ty = sy0 + ((r - (sy0 + (adjy >> 3))) & 31);
+            int tx = sx0 + ((c - ps.ax) & 63);
+            int ty = sy0 + ((r - ps.ay) & 31);
             if (wrapx) tx = ((tx % (pm.w * 4)) + pm.w * 4) % (pm.w * 4);
             if (wrapy) ty = ((ty % (pm.h * 4)) + pm.h * 4) % (pm.h * 4);
             s_terrain_checks++;
@@ -342,7 +482,7 @@ static void check_sprites(int left, int right)
         uint8_t size = m8(e + 2);
         int sh = hud_attr(attr) ? 0 : (right - left) / 2;
         x -= sh;
-        int x9 = x & 0x1FF, y9 = s16at(e) & 0x1FF, w = ((size >> 2) + 1) * 8, h = ((size & 3) + 1) * 8;
+        int x9 = far_view(hm ? ws_margin() : 0) ? x : x & 0x1FF, y9 = s16at(e) & 0x1FF, w = ((size >> 2) + 1) * 8, h = ((size & 3) + 1) * 8;
         int vl = 128 - left + sh, vr = 448 + right - sh;
         if (x != x9 && x + w > vl && x < vr) s_sprites_lost++;
         if (x != x9 && x9 + w > vl && x9 < vr && y9 + h > 128 && y9 < 128 + 224) {
@@ -440,7 +580,9 @@ extern "C" void ws_mask_line(int row, uint32_t *argb, int width)
    the shift is interpolated with the camera.
    A sprite whose x word is outside 0-511 (before or after the shift) is off screen where the game put
    it; the VDP reads 9 bits, which put it 512 px away, and in the wide view that can be inside the
-   picture (in 4:3 it never was). Those entries get y 0 (above the screen) while it is rendered. */
+   picture (in 4:3 it never was). Those entries get y 0 (above the screen) while it is rendered.
+   Wider than 16:9 the renderer reads the whole word, so nothing wraps; a real x of 0, the hardware's
+   sprite mask, becomes the renderer's own word for it (the game uses none). */
 static uint16_t s_spr_at[80], s_spr_y[80], s_spr_x[80];
 static int s_nspr, s_shifted;
 static uint8_t s_hscroll[0x400];
@@ -464,13 +606,22 @@ static void shift_vram(int m, int shift)
     if (!m) return;
     GVDP *v = &g_machine.vdp;
     uint32_t sat = (uint32_t)(v->reg[5] & 0x7F) << 9;
+    const bool whole = far_view(m);
     int link = 0;
     for (int n = 0; n < 80; n++) {
         uint16_t e = (uint16_t)(sat + (uint32_t)link * 8u);
         uint16_t x = vram16(v, e + 6u);
         /* the game's 16-bit word, shifted: one outside 0-511 before the shift can be inside after */
         int xs = (int16_t)x - (hud_attr(vram16(v, e + 4u)) ? 0 : shift);   /* the HUD stays at the screen's edges */
-        if (xs != (int)x || xs < 0 || xs > 0x1FF) {
+        if (whole) {
+            uint16_t put = x == 0 ? (uint16_t)GVDP_SPRITE_X_MASK : (uint16_t)xs;
+            if (put != x) {
+                s_spr_at[s_nspr] = e;
+                s_spr_y[s_nspr] = vram16(v, e);
+                s_spr_x[s_nspr++] = x;
+                put16(v, e + 6u, put);
+            }
+        } else if (xs != (int)x || xs < 0 || xs > 0x1FF) {
             s_spr_at[s_nspr] = e;
             s_spr_y[s_nspr] = vram16(v, e);
             s_spr_x[s_nspr++] = x;
@@ -540,7 +691,7 @@ extern "C" void ws_frame_setup(void)
         } else if (s_pending != g_opt.widescreen) {
             options_set_widescreen(s_pending);
             s_cache_idx = -1000;
-            fprintf(stderr, "[ws] the seat's view %s from frame %llu\n", s_pending ? "16:9" : "4:3",
+            fprintf(stderr, "[ws] the seat's view %s from frame %llu\n", s_pending ? options_aspect_name(g_opt.ws_margin).c_str() : "4:3",
                     (unsigned long long)machine_frame_no());
         }
     }
@@ -549,13 +700,16 @@ extern "C" void ws_frame_setup(void)
             gvdp_set_ws_canvas(0);
             gvdp_set_ws_extra(0);
             gvdp_set_unlimited_sprites(0);
+            gvdp_set_signed_sprite_x(0);
+            gvdp_set_plane_hook(nullptr);
+            s_far_m = 0;
             s_renderer_wide = 0;
             s_bar_l = s_bar_r = 0;
         }
         return;
     }
     s_renderer_wide = 1;
-    gvdp_set_ws_canvas(WS_CANVAS);
+    gvdp_set_ws_canvas(ws_canvas_width());
     gvdp_set_ws_bar_black(1);
     /* a wider line shows more sprites than the VDP's 20 a line; the native machine's status
        never shows the overflow flag, so this is the picture only */
@@ -569,8 +723,24 @@ extern "C" void ws_frame_setup(void)
                 s16at(0xFFC768), s16at(0xFFC76A), s16at(0xFFC792), s16at(0xFFC788), s16at(0xFFC73E),
                 s16at(0xFFC72E), s16at(0xFFC736), shift, s_bar_l, s_bar_r);
     gvdp_set_ws_extra(m);
+    far_setup(m);
+    if (!gvdp_set_plane_hook(s_far_m ? plane_hook : nullptr) && s_far_m) {
+        static bool said;
+        if (!said) fprintf(stderr, "[ws] this build's renderer has no batched planes: a wide view's ends can be wrong\n");
+        said = true;
+    }
+    gvdp_set_signed_sprite_x(far_view(m));
     bars_now(m, shift);
     shift_vram(m, shift);
+}
+
+/* The measurements below: on in every headless run, off in a played one (main.cpp), where nobody reads them
+   and they cost each picture's time on the game's thread. XMEN2_WS_CHECKS=0/1 says otherwise. */
+static int s_checks = 1;
+void ws_checks(int on)
+{
+    static const char *e = getenv("XMEN2_WS_CHECKS");
+    s_checks = e && *e ? atoi(e) != 0 : on;
 }
 
 /* After it: the measurements, on gameplay frames (g_InLevelLoop, no fade). */
@@ -581,6 +751,7 @@ extern "C" void ws_frame_check(void)
     note_screen();
     if (!m8(0xFFC942) || m8(0xFFC7FE)) return;
     s_gameplay_frames++;
+    if (!s_checks) return;
     int left = plat_ws_left(), right = plat_ws_right();
     if (s_cache_wide) {   /* a 4:3 screen has no wide columns (and its planes aren't a level's map) */
         check_plane(&g_machine.vdp, true, left, right, s_bar_l, s_bar_r);

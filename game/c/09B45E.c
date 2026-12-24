@@ -10,7 +10,7 @@
 
 short BroodClaw_StateWaitMusic(BroodClaw *self)
 {
-	self->x = (g_CameraX + 0x1A2) << 8;
+	self->x = (g_CameraX + ACT_FAR_R(0x1A2)) << 8;
 	if (self->pair)
 		self->pair->x = (g_CameraX + 0x62) << 8;
 #ifdef XMEN2_MPW

@@ -12,8 +12,8 @@ short Deathbird_StateGoToSwitch(Deathbird *self)
 		SET_STATE(self, (StateFn)Deathbird_StateLandOnSwitch);
 		return self->flags & 8;
 	}
-	if (!(self->spr.flags & 0x10) && (self->x >> 8) - 60 > g_CameraX + 320
-	    || self->spr.flags & 0x10 && (self->x >> 8) + 60 < g_CameraX) {
+	if (!(self->spr.flags & 0x10) && (self->x >> 8) - ACT_FAR_R(60) > g_CameraX + 320
+	    || self->spr.flags & 0x10 && (self->x >> 8) + ACT_FAR_R(60) < g_CameraX) {
 		(*self->cls->method[27])(self, 4);	/* SetMoveMode */
 		SET_STATE(self, (StateFn)Deathbird_StateFlyOff);
 		return self->flags & 8;

@@ -1567,10 +1567,11 @@ The picture, by default as your display allows (auto); widescreen=0,high_fps=0 f
     pacing=display      experimental: pictures on the display's refreshes (vsync), each at the
                         refresh nearest its time; with high_fps each refresh shows the game at
                         its own moment. The default, timer: by the PC's clock, as before
-    widescreen=16:9     a 16:9 view in the stages (the Cerebro screens stay 4:3); the game
-                        plays as in 4:3, so enemies still appear at the old screen edge.
-                        auto: 16:9 on a display wider than 3:2, else 4:3
-    widescreen=16:9-gameplay  the same view, and enemies wake and appear across it, and the
+    widescreen=16:9     a wide view in the stages (the Cerebro screens stay 4:3): 16:10, 16:9,
+                        19.5:9 or 20:9. The game plays as in 4:3, so enemies still appear at
+                        the old screen edge. auto: the display's own shape, from 16:10 to 20:9
+                        (4:3 on one no wider than 3:2)
+    widescreen=16:9-gameplay  (or another shape's) the same view, and enemies wake and appear across it, and the
                         camera keeps it inside the stage (changes the game)
     shader_preset=PATH  the picture through a RetroArch shader preset (a .slangp file). None
                         come with the game; choose one in the launcher (Options, Shader
@@ -1640,15 +1641,15 @@ editor (Notepad: save as xmen2.ini with "All files", not xmen2.ini.txt). The com
     widescreen=16:9
     lives=inf
 {exe} --options --json shows the file it reads (settings_file, settings_file_found).
-While playing: F9 turns the in-between frames on and off, F10 the 16:9 view (from the next
+While playing: F9 turns the in-between frames on and off, F10 the wide view (from the next
 screen), F8 the shader preset, F4 the scaling.  {exe} --options --json lists them.
 
 Online (rollback netplay, two to four players, each on their own machine with their own
 cartridge file). The host (seat 0) chooses the options that change the game (players,
 widescreen=16:9-gameplay, full_rate_2p, the cheats and tweaks) and every seat plays with them;
-high_fps, shader_preset, scaling, music_voices, sample_retime, sample_smooth, fm_chip, fm_filter and the 16:9
-view are each seat's own (F9 and F10 work), except that with the host's widescreen=16:9-gameplay the view is the
-host's too.
+high_fps, shader_preset, scaling, music_voices, sample_retime, sample_smooth, fm_chip, fm_filter and the wide
+view are each seat's own (F9 and F10 work), except that with wide gameplay on the host's side the view is the
+host's too. What the host's settings change is listed on each joiner's screen as the game starts.
 There is no lobby: one player hosts, the others connect to the host. Everyone needs the same
 release. The launcher's Online page does it with a join code: the host presses Get a code (the
 launcher asks the router to open UDP port 7000, for at most two hours, and says whether it did;

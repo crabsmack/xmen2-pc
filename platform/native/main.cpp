@@ -1293,6 +1293,7 @@ int main(int argc, char **argv)
         options_set_played();   /* full_rate_2p=auto: on (before the log's options line and netplay's seal) */
         if (!host_open("X-Men 2: Clone Wars")) return 3;
         s_interactive = 1;
+        ws_checks(0);
         if (!script) capture_record_playtest();   /* a playtest build: the run's inputs, for its replay */
     }
     crash_report_install(s_interactive != 0);   /* a stop leaves a report and the inputs (or XMEN2_CRASH_REPORTS) */

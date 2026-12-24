@@ -13,14 +13,16 @@ extern "C" {
 typedef struct XmOptions {
     int full_rate_2p;   /* R3: two players on the one-player stepping, no frame-tick wait */
     int high_fps;       /* R4: display rate in Hz (0 = off) */
-    int widescreen;     /* R5-R7: 1 = 16:9 */
+    int widescreen;     /* R5-R7: 1 = the wide view */
+    int ws_margin;      /* ... its px per side of the original 320: 16 = 16:10, 40 = 16:9, 80 = 19.5:9, 88 = 20:9
+                           (platform/native/options.cpp); set while the view is off too: the shape F10 turns on */
     int lives;          /* cheat: lives at a new game (0 = the original's 9), -1 = never spent */
     int magneto;        /* cheat: Magneto selectable from the start (the original: from Bani Maza) */
     int start_char;     /* cheat: player 1's character at power-on, 1 + g_P1CharIndex (0: at random) */
     int magneto_flight; /* tweak: Magneto moves left/right at his walking speed while hovering */
     int players;        /* phase 7 R7: players at once, 2 (the original), 3 or 4 */
-    int widescreen_gameplay;   /* R6/R8 (the option widescreen=16:9-gameplay): with widescreen, objects activate across the wide view and the
-                                  camera keeps it inside the level (0: the 16:9 view is presentation only) */
+    int widescreen_gameplay;   /* R6/R8 (the option widescreen=W:H-gameplay): with widescreen, objects activate across the wide view and the
+                                  camera keeps it inside the level (0: the wide view is presentation only) */
     int music_voices;   /* the music on sound machines of its own (platform/native/sound2.cpp), so no part
                            or effect takes its voices: 1, or 2 (`full`, the default) with each player's part
                            in full as one player hears it; 0 = the original's one machine */
@@ -54,7 +56,9 @@ int plat_ws_view(void);
 int plat_ws_left(void);
 int plat_ws_right(void);
 int plat_ws_act(void);
-int plat_ws_hud(void);   /* the HUD's margin per side: the view's, whatever the render camera does */
+int plat_ws_act_far(void);        /* what a view wider than 16:9 adds to its margin: ACT_FAR_L/R, VIEW_FAR_L/R */
+int plat_ws_view_far(int right);
+int plat_ws_hud(void);   /* the HUD's margin per side: the view's (at most 16:9's), whatever the render camera does */
 void plat_ws_cerebro(int on);   /* Cerebro_Run: a Cerebro screen is running (4:3, R5) */
 
 /* high frame rate (platform/native/present.cpp): the sprites written from now on are owner's (a

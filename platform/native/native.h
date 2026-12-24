@@ -17,6 +17,9 @@ void        options_init(int *argc, char **argv);   /* options.cpp: --options, x
 void        options_toggle_high_fps(void);          /* played: F9 */
 void        options_toggle_widescreen(void);        /* played: F10 (from the next screen) */
 void        options_set_widescreen(int on);
+std::string options_aspect_name(int margin);            /* ws_margin -> "16:9" */
+int         options_auto_margin(int w, int h);          /* widescreen=auto's on a w x h display, 0 = 4:3 */
+std::vector<std::string> options_shared(bool brief);    /* what the host's settings change for every player, in words */
 void        options_settle_old_gameplay(bool wide);   /* an old file's widescreen_gameplay=1 with auto: the display is known */
 std::string options_user_dir(void);               /* the user's app-data folder for this program, "" if none */
 void        options_set_first_scene(int scene);     /* --scene N: a new game starts there */
@@ -73,7 +76,9 @@ bool        netplay_enabled(void);
 void        netplay_run(uint64_t frames);           /* never returns: the netplay loop (frames: 0 = played) */
 void        netplay_print_json(void);               /* --netplay --json */
 int         ws_wanted(void);                        /* widescreen.cpp: the view now, or asked for from the next screen */
-int         ws_request_toggle(void);                /* widescreen.cpp: the view it goes to, 1 = 16:9 */
+int         ws_request_toggle(void);                /* widescreen.cpp: the view it goes to, 1 = the wide one */
+int         ws_canvas_width(void);                  /* widescreen.cpp: the wide picture's width in px */
+void        ws_checks(int on);                      /* widescreen.cpp: the terrain and sprite checks (off when played) */
 void        present_reset(void);                    /* present.cpp: high_fps turned on again */
 void        present_jump(uint64_t from, uint64_t to);   /* present.cpp: a played run loaded frame `to`'s state at `from` */
 /* rewind.cpp: quick saves and rewind in a played run (F5-F7, Backspace) */
