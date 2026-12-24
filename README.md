@@ -41,7 +41,7 @@ XMen2.exe path\to\xmen2.bin          Windows
 Keyboard (player 1): arrows; Z/X/C = A/B/C, A/S/D = X/Y/Z, Enter = Start, Q = Mode.
 Controllers (players 1-4, in the order they are plugged in; an unplugged controller's player
 goes to the next one plugged in): D-pad or left stick;
-X/A/B = A/B/C, LB/Y/RB = X/Y/Z, Start = Start, Back = Mode. F11: fullscreen. Esc: quit.
+X/A/B = A/B/C, LB/Y/RB = X/Y/Z, Start = Start, Back = Mode. F11: fullscreen. F12: a screenshot. Esc: quit.
 All of these can be changed: see [Controls](#controls).
 
 ## Android
@@ -58,6 +58,13 @@ on-screen buttons, the launcher and Quit. Leaving the app pauses the game; an on
 
 Shader presets are not in the Android version. To report a problem, **Share the log...** in the launcher sends the last game's log to an app
 you choose. Uninstalling the app removes its settings and its copy of the ROM.
+
+## Screenshots
+
+F12 saves the picture as a PNG in the `screenshots` folder beside the program, named by the date and time (if that
+folder can't be written, in `%LOCALAPPDATA%\xmen2-pc`; Linux: `~/.local/state/xmen2-pc`). It is the game's own
+picture at its original size, 320x224 or 400x224 in the 16:9 view, without the window's scaling, a shader preset or
+on-screen messages. It works online too.
 
 ## Quick saves and rewind
 
@@ -114,7 +121,7 @@ The launcher's **Controls** page sets each player's controls (players 1-4, a tab
   choose it with Enter or the A button) and press the key, the controller button, or move the stick
   or trigger you want. Esc cancels, Backspace clears; right-click or Delete clears a box. A key
   belongs to one button of one player, so taking it moves it from wherever it was (the page says
-  so). Esc and F4-F11 stay the game's own.
+  so). Esc and F4-F12 stay the game's own.
 - **Rewind (hold)**, the last row, is not a Genesis button: held, it rewinds the game (see
   [Quick saves and rewind](#quick-saves-and-rewind)). Any player's rewinds.
 - **Stick dead zone**: how far a stick or trigger moves before it counts.
@@ -159,7 +166,7 @@ the picture follows your display (`widescreen` and `high_fps` are `auto`), `musi
 plays the music on chips of its own, `sample_retime` and `sample_smooth` play the sound
 driver's samples at a steady rate and smoothed.
 `widescreen=0,high_fps=0,music_voices=0,sample_retime=0,sample_smooth=0` gives
-the cartridge's picture and sound. F4-F11 say on screen what they did.
+the cartridge's picture and sound. F4-F12 say on screen what they did.
 
 The launcher's Options page sets them, with a description of each. They can also go on the
 command line, `XMen2.exe xmen2.bin --options widescreen=16:9,high_fps=144`, or in the settings

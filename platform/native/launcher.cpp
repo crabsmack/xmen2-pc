@@ -627,7 +627,12 @@ void play_page(State &S)
         ImGui::TableSetColumnIndex(1);
         ImGui::TextUnformatted(touch ? "The button at the top left: the menu (quick saves, picture, this launcher, quit)"
                                : ANDROID_UI ? "Back or Select: the menu (quick saves, picture, this launcher, quit)"
-                                            : "F4 scaling, F8 shader, F9 frame rate, F10 16:9, F11 fullscreen, Esc quit");
+                                            : "F4 scaling, F8 shader, F9 frame rate, F10 16:9");
+        if (!ANDROID_UI) {   /* a row of its own: on one line the column pushes the controller's out of the page */
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted("F11 fullscreen, F12 screenshot, Esc quit");
+        }
         /* quick saves and rewind (rewind.cpp): Rewind's inputs are player 1's (Controls page) */
         std::string rk = controls_summary(0, rw, 1, true), rp = controls_summary(0, rw, 1, false), how;
         if (rk != "-") how = rk;

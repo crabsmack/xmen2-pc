@@ -315,7 +315,7 @@ bool controls_reserved_key(int sc)
 {
     return sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_F4 || sc == SDL_SCANCODE_F5 || sc == SDL_SCANCODE_F6 ||
            sc == SDL_SCANCODE_F7 || sc == SDL_SCANCODE_F8 || sc == SDL_SCANCODE_F9 || sc == SDL_SCANCODE_F10 ||
-           sc == SDL_SCANCODE_F11;
+           sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12;
 }
 
 std::string controls_key_label(int sc)
@@ -506,7 +506,7 @@ std::string controls_bind_key(int p, int b, int slot, int sc)
 {
     if (controls_reserved_key(sc))
         return controls_key_label(sc) + " is the game's own key (Esc quits, F5-F7 save and load, F4 and F8-F11 "
-                                        "change the picture).";
+                                        "change the picture, F12 saves it).";
     std::string note;
     for (int q = 0; q < CTL_PLAYERS; q++)
         for (int bb = 0; bb < CB_COUNT; bb++)
@@ -831,6 +831,8 @@ int controls_selftest(void)
     for (int p = 0; p < CTL_PLAYERS; p++) controls_defaults(p);
     check("Rewind's defaults", controls_ini_value(0, CB_REWIND) == "key:Backspace, pad:lefttrigger" &&
                                    controls_ini_value(1, CB_REWIND) == "pad:lefttrigger" && !ctl_button_bit(CB_REWIND));
+    check("F12 can't be bound", !controls_bind_key(0, CB_A, 0, SDL_SCANCODE_F12).empty() &&
+                                    g_controls[0].key[CB_A][0] == SDL_SCANCODE_Z && !controls_parse("key:F12", k, pd));
     check("F5-F7 can't be bound", !controls_bind_key(0, CB_A, 0, SDL_SCANCODE_F5).empty() &&
                                       !controls_bind_key(0, CB_A, 0, SDL_SCANCODE_F7).empty() &&
                                       g_controls[0].key[CB_A][0] == SDL_SCANCODE_Z && !controls_parse("key:F6", k, pd));

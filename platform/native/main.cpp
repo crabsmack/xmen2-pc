@@ -729,6 +729,7 @@ extern "C" void plat_frame_end(uint64_t frame)
     if (s_interactive) diag_frame_begin(frame);   /* the log's frame timing: the logic is done */
     achievements_frame(frame);   /* RetroAchievements: the conditions read this frame's RAM (when signed in) */
     maybe_shot(frame);
+    screenshot_frame(frame, &s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());   /* F12 */
     capture_video_frame(&s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());   /* XMEN2_CAPTURE */
     if (s_ftimes) {
         auto now = std::chrono::steady_clock::now();
@@ -780,6 +781,7 @@ void main_hold_picture(void)
     if (!s_interactive) return;
     uint16_t live[4];
     host_input(live);
+    screenshot_frame(machine_frame_no(), &s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());
     host_audio_silence();
     host_present(&s_fb[0][0], FB_W, machine_screen_width(), machine_screen_height());
 }

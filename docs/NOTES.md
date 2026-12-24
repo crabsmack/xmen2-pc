@@ -3554,6 +3554,25 @@ same stop. `platform/native/crash_report.cpp`.
   ignored the load would pass).
 - No message says so on screen: the log's last line names the folder. A message box is the user's call.
 
+## Screenshots (2026-12-24)
+
+F12 keeps the game's picture as a PNG: `screenshots/xmen2-<local time>.png` beside the program, or in the log's
+fallback folder. `platform/native/screenshot.cpp`.
+- **Which picture:** the frame that runs after the press, as the game drew it (what `XMEN2_SHOTS` and
+  `--hash-frames` see): no scaling, shader preset, on-screen message or frame in between. While a rewind is held at
+  its oldest frame, that frame. The log's line names the frame and the file.
+- **Not an option:** it reads the picture and nothing else, so no digest, seal or `NP_VERSION` change; it works online
+  (a rollback's replayed frames are never the one kept).
+- **The key** is reserved now, as F4-F11: an old settings file that bound F12 to a button loses that binding, and the
+  log says so. Not on Android (a phone has its own, and the app's folder can't be opened there).
+- **Its cost:** the game's thread copies the picture; a thread of its own makes the PNG (stb_image_write v1.19, vendored
+  beside stb_image; about 8 ms) and writes it, and quitting waits for it. The first build did all of it on the game's
+  thread: with other work on the PC one file took 273 ms and one 573 ms, the second online, where the others wait too.
+- **`uv run tools/screenshotcheck.py OUT`** (~40 s), 7 cases of played runs without a window: four presses, no press
+  (no folder; sync, digest and picture rows equal to the run with presses), 120 pictures a second, a held rewind,
+  the fallback folder, a press in the last frame before quitting, one seat of two online. Each PNG is decoded and its hash compared with that frame's.
+  On v1.10.0's build every case with a press fails, and the run without one has this build's rows.
+
 ## Measured capacity (2026-12-22)
 
 How much runs at once came from fixed numbers: the threads less two, 24, 20, 8, and "3 GB free". Now
