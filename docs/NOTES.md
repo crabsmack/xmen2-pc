@@ -3931,7 +3931,14 @@ The same native port as an app, for a controller or the touchscreen. Released wi
   recording replayed on the PC (`tools/capture.py check`) is the same game: 61 digest rows over 3,679 frames equal. No sound
   underruns; `logic_ms` 13.8 median, 20.5 p99 (its max is the time the app
   was away: 1.2 and 4.0 s, equal to the log's focus lost to shown again). Home and back mid-stage went on at the same frame.
-  **Not yet**: the replays there, online play.
+  **Not yet**: online play.
+- **The replays need no phone** (2026-12-24): the emulator's x86_64 images (Android 11 and newer) also run arm64 programs, translated,
+  so `ANDROID_SERIAL=emulator-5584 uv run tools/android_replay.py ...` plays the arm64 build there at 48-86 fps. Equal to the PC in every
+  game row, picture hash and sound hash at `widescreen=20:9`: the whole TAS (57,464 frames), fuzz-32400-s1 (35,999), scenario-options-menu
+  (8,345). The app itself, on its 2424x1080 screen: `auto` picks 20:9, and a stage by touch.
+  **A phone is needed only for what the emulator can't show**: speed and heat (the drawing, threads or performance hints changed), sound
+  running short, how touch feels (the buttons or the picture under them changed), a new NDK or compiler's code on the real CPU, controllers.
+  Without one, the release notes say which of these nobody tried.
 - **Performance hints** (host_sdl.cpp `host_perf_frame`; API 33's `APerformanceHint`, looked up): each frame's work, the pacing waits
   left out, is reported against 8.3 ms, for the game's thread and present.cpp's workers. Without them a seven-minute session with a
   controller ran at 94.7% (256 late frames; the sound slows with the game): the phone kept the game's thread on its small

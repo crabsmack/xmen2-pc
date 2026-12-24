@@ -74,18 +74,21 @@ def first_diff(a: list[str], b: list[str]) -> str | None:
 
 def one(run: str, opts: str, audio: bool, tmp: Path) -> dict:
     p = input_path(run)
-    n = frames(p) - 1   # the input's own EXIT ends the run before the benchmark line
+    n = frames(p) - 1
     args = ["--benchmark", str(n), "--hash-frames", "60"] + (["--audio-hash"] if audio else [])
     if opts:
         args += ["--options", opts]
     name = p.stem
+    script = tmp / f"{name}.input"   # without the harness's EXIT line, which --input-script refuses
+    script.write_text("".join(ln + "\n" for ln in p.read_text(encoding="utf-8").splitlines() if not ln.startswith("EXIT")),
+                      encoding="utf-8", newline="\n")
     here = tmp / f"{name}.here.csv"
-    r = subprocess.run([str(EXE), rom_path(), *args, "--input-script", str(p)], capture_output=True, text=True,
+    r = subprocess.run([str(EXE), rom_path(), *args, "--input-script", str(script)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace",
                        env={**os.environ, "XMEN2_SYNC_CSV": str(here), "GENESIS_NO_LAUNCHER": "1"},
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     a = parse(r.stderr, r.stdout)
-    adb("push", str(p), f"{DEV}/{name}.input")
+    adb("push", str(script), f"{DEV}/{name}.input")
     q = adb("shell", f"cd {DEV} && XMEN2_SYNC_CSV={name}.csv GENESIS_NO_LAUNCHER=1 ./XMen2Native rom.bin "
                      f"{' '.join(args)} --input-script {name}.input 2>{name}.err; echo rc=$?")
     adb("pull", f"{DEV}/{name}.csv", str(tmp / f"{name}.arm.csv"))
