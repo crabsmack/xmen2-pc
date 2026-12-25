@@ -75,6 +75,7 @@ COMMIT_PER_RAM = 2.2            # a game run; compilers use what they promise (B
 BUILD_GB, BUILD_COMMIT_PER_RAM, BUILD_RUNS = 8.0, 1.0, 3
 MARGIN, PAD_GB, KEEP_RUNS, KEEP_DAYS = 1.25, 0.25, 20, 30
 AWAY_IDLE_S = 15 * 60
+PHONE_SILENT_S, PHONE_CACHE_S = 30 * 60, 300.0
 FOLLOW_S = 3.0
 SAMPLE_S, REVIEW_DAYS, IDLE_HOURS, IDLE_CPU = 60.0, 14, 4.0, 0.5
 GAME_COVERS_GPU, GAME_GPU, GAME_FRESH_S = 10.0, 25.0, 20.0
@@ -200,8 +201,72 @@ def known_away(now, sched: list, declared: list) -> str | None:
     return None
 
 
+def _presence_dir() -> Path:
+    return Path(os.environ.get("PRESENCE_DIR") or Path.home() / ".config" / "presence")
+
+
+def phone_reading(cfg: dict, d: Path) -> dict | None:
+    """The user's phone as Home Assistant last heard it: {"state", "updated" (UTC s), "at"} or {"error"}; None when
+    presence.toml has no [home_assistant]. Its cache file is shared by every project on the machine."""
+    ha = cfg.get("home_assistant") or {}
+    ent = ha.get("entity")
+    if not ent:
+        return None
+    cache = d / "ha_cache.json"
+    c = _read(cache)
+    if isinstance(c, dict) and c.get("entity") == ent and 0 <= time.time() - float(c.get("at") or 0) < PHONE_CACHE_S:
+        return c
+    out: dict = {"entity": ent, "at": time.time()}
+    try:
+        import datetime as dt
+        import urllib.request
+        cred = json.loads(Path(os.path.expanduser(ha["secret_file"])).read_text(encoding="utf-8-sig"))
+
+        def get(what: str) -> dict:
+            req = urllib.request.Request(cred["base_url"].rstrip("/") + "/api/states/" + what,
+                                         headers={"Authorization": "Bearer " + cred["token"]})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return json.loads(r.read().decode("utf-8"))
+        a = get(ent).get("attributes") or {}
+        tracker = a.get("source") or (a.get("device_trackers") or [None])[0]
+        s = get(tracker)
+        out.update(tracker=tracker, state=s.get("state"), updated=dt.datetime.fromisoformat(s["last_updated"]).timestamp())
+    except Exception as e:   # noqa: BLE001 (unreachable, refused, malformed: unknown, never away)
+        out["error"] = type(e).__name__
+    try:
+        tmp = cache.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(out), encoding="utf-8")
+        os.replace(tmp, cache)
+    except OSError:
+        pass
+    return out
+
+
+def phone_away(r: dict | None, now: float) -> str | None:
+    """Why the phone says the user is out, or None. It reports only on the home network, so leaving shows as silence
+    (its gaps at home, measured over 21 days: p99 21.9 min). "home" is never evidence of someone at the PC."""
+    if not r or r.get("error") or r.get("state") in (None, "unknown", "unavailable"):
+        return None
+    quiet = now - float(r.get("updated") or now)
+    if quiet > PHONE_SILENT_S:
+        return f"the phone left the home network {quiet / 3600:.1f} h ago"
+    return None if r["state"] == "home" else "the phone is not at home"
+
+
+def _idle_s() -> float:
+    """Seconds since the last keyboard or mouse input. A controller doesn't count for Windows."""
+    import ctypes
+
+    class LI(ctypes.Structure):
+        _fields_ = [("n", ctypes.c_uint), ("t", ctypes.c_uint)]
+    li = LI()
+    li.n = ctypes.sizeof(LI)
+    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li))
+    return ((ctypes.windll.kernel32.GetTickCount() - li.t) & 0xFFFFFFFF) / 1000
+
+
 def foreground() -> dict | None:
-    """The foreground window: {"pid", "exe", "covers" (its whole monitor, no title bar), "cloaked"}, or None."""
+    """The foreground window: {"pid", "exe", "path", "covers" (its whole monitor, no title bar), "cloaked"}, or None."""
     import ctypes
     from ctypes import wintypes as wt
     u, k = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
@@ -232,13 +297,14 @@ def foreground() -> dict | None:
             covers = covers and u.GetWindowLongW(h, -16) & 0x00C00000 != 0x00C00000   # a caption: only maximized
         cloaked = ctypes.c_int(0)
         ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(wt.HWND(h), 14, ctypes.byref(cloaked), 4)
-        exe, p = "", k.OpenProcess(0x1000, False, pid.value)
+        path, p = "", k.OpenProcess(0x1000, False, pid.value)
         if p:
             b, n = ctypes.create_unicode_buffer(1024), wt.DWORD(1024)
-            exe = os.path.basename(b.value) if k.QueryFullProcessImageNameW(p, 0, b, ctypes.byref(n)) else ""
+            path = b.value if k.QueryFullProcessImageNameW(p, 0, b, ctypes.byref(n)) else ""
             k.CloseHandle(p)
+        exe = os.path.basename(path)
         shell = h == u.GetShellWindow() or exe.lower() in ("explorer.exe", "lockapp.exe")
-        return {"pid": pid.value, "exe": exe, "covers": covers and not shell, "cloaked": bool(cloaked.value)}
+        return {"pid": pid.value, "exe": exe, "path": path, "covers": covers and not shell, "cloaked": bool(cloaked.value)}
     finally:
         if old:
             u.SetThreadDpiAwarenessContext(ctypes.c_void_p(old))
@@ -276,12 +342,17 @@ def gpu_3d(pid: int, sample_s: float = 1.0) -> float | None:
 
 def game_rule(quns: int, fg: dict | None, gpu: float | None) -> str | None:
     """What makes the user busy, or None. A game needn't be exclusive full screen: borderless covers its monitor with no
-    title bar, and a windowed one shows in the 3D engine. A window that covers the monitor and hardly draws (a
+    title bar, and a windowed one shows in the 3D engine. A program of Steam's library in front is one however little it
+    draws: a light 2D game, streamed and played with a controller for 28 minutes, never read as busy and gave no input for
+    23 of them (2026-12-24). Any other window that covers the monitor and hardly draws (a
     terminal: ~0-5 %) is not a game. A cloaked window is a check's own."""
     if quns in (3, 4):
         return "a full-screen program"
     if not fg or fg["cloaked"]:
         return None
+    path = fg.get("path", "").lower().replace("/", "\\")
+    if "\\steamapps\\common\\" in path and "\\wallpaper_engine\\" not in path:
+        return f"{fg['exe']}, a Steam game, is in front"
     if (quns == 2 or fg["covers"]) and (gpu is None or gpu >= GAME_COVERS_GPU):
         return f"{fg['exe'] or 'a program'} covers its monitor and draws"
     if gpu is not None and gpu >= GAME_GPU:
@@ -324,13 +395,19 @@ def game() -> str | None:
 
 
 def state() -> tuple[str, str]:
-    """("away" | "present" | "busy", why). Busy: a game or other full-screen program (game()). Away needs both no input
-    for 15 min and a known window (presence.toml / declared.json in PRESENCE_DIR, default ~/.config/presence), since
-    no input alone also means a film or a controller. A project that knows more about away names a
-    function in DKIT_ROOM_STATE="module:function" -> (state, why); only its "away" is used."""
+    """("away" | "present" | "busy", why). Busy: a game or other full-screen program (game()), whoever else says away:
+    a game streamed to another place and played with a controller gives no input Windows counts (2026-12-25). Away needs
+    both no input for 15 min and a known window: a declared period, the phone off the home network, or the schedule
+    (presence.toml, declared.json in PRESENCE_DIR, default ~/.config/presence), since no input alone also means a film.
+    A project that knows more about away names a function in DKIT_ROOM_STATE="module:function" -> (state, why); only its
+    "away" is used."""
     over = os.environ.get("DKIT_ROOM_PRESENCE", "")
     if over in RAM_RESERVE:
         return over, "DKIT_ROOM_PRESENCE"
+    if sys.platform == "win32":
+        g = game()
+        if g:
+            return "busy", g
     spec = os.environ.get("DKIT_ROOM_STATE", "")
     if spec:
         try:
@@ -343,32 +420,20 @@ def state() -> tuple[str, str]:
             pass
     if sys.platform != "win32":
         return "away", "not a desktop"
-    import ctypes
-
-    class LI(ctypes.Structure):
-        _fields_ = [("n", ctypes.c_uint), ("t", ctypes.c_uint)]
-    li = LI()
-    li.n = ctypes.sizeof(LI)
-    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li))
-    idle = ((ctypes.windll.kernel32.GetTickCount() - li.t) & 0xFFFFFFFF) / 1000
+    idle = _idle_s()
     if idle >= AWAY_IDLE_S:
-        d = Path(os.environ.get("PRESENCE_DIR") or Path.home() / ".config" / "presence")
-        sched, declared = [], []
+        d = _presence_dir()
+        cfg: dict = {}
         try:
             import tomllib
-            sched = tomllib.loads((d / "presence.toml").read_text(encoding="utf-8-sig")).get("schedule") or []
+            cfg = tomllib.loads((d / "presence.toml").read_text(encoding="utf-8-sig"))
         except (OSError, ValueError, ImportError):
             pass
-        try:
-            declared = json.loads((d / "declared.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pass
-        w = known_away(_local_now(), sched, declared)
+        now, declared = _local_now(), _read(d / "declared.json") or []
+        w = known_away(now, [], declared) or phone_away(phone_reading(cfg, d), time.time()) \
+            or known_away(now, cfg.get("schedule") or [], [])
         if w:
             return "away", f"{w}, no input for {idle / 60:.0f} min"
-    g = game()
-    if g:
-        return "busy", g
     return "present", f"input {idle:.0f} s ago"
 
 
@@ -974,6 +1039,10 @@ def selftest() -> dict:
         "a borderless game is busy": bool(game_rule(5, {"exe": "g", "covers": True, "cloaked": False}, 40)),
         "a windowed game is busy": bool(game_rule(5, {"exe": "g", "covers": False, "cloaked": False}, 40)),
         "a full-screen terminal is not": not game_rule(2, {"exe": "t", "covers": True, "cloaked": False}, 3),
+        "a light Steam game is busy": bool(game_rule(5, {"exe": "g", "path": "D:\\SteamLibrary\\steamapps\\common\\G\\g.exe",
+                                                         "covers": True, "cloaked": False}, 2)),
+        "the same game elsewhere goes by its drawing": not game_rule(5, {"exe": "g", "path": "D:\\G\\g.exe", "covers": True,
+                                                                         "cloaked": False}, 2),
         "a check's cloaked window is not": not game_rule(5, {"exe": "g", "covers": True, "cloaked": True}, 90),
         "no readings admit": rule("present", 1, 2, m(None, None), 3)[0],
     }
