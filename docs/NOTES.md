@@ -2296,6 +2296,12 @@ Criteria, rulings (R1-R10) and the measurement contract: xmen2disasm `docs/phase
     (Compared at each rerun instead, it blamed the driver for ticks confirmed on real pads and run again on a guess.)
     `desyncs` stayed 0 in every desync above: only the digests of the seats against each other or the offline run tell.
     Phase 7's M3 has the slow host and its control (the wait off: a desync).
+  - **"Desync at sync point N" against the offline run need not be one** (2026-12-25, phase 7's m5-avalon on a machine
+    another project had filled; seen with v1.11.0's driver too). A seat behind the others is carried past its own last tick
+    by an episode; the pads it never sampled (input delay ticks after each skipped one) repeat the next one it does sample
+    (recomp-net's `rnet_session_prepare_local_tip`, "hold-current"). All seats play them, so the match is one match, but it
+    isn't the script's: a press up to ~80 ms early. Compare the seats' `digest.csv` with each other first. The proof:
+    the script with those pads held (13 of them, from the "RESIM" lines' tips) gave the session's 3,633 digests exactly.
 - **Sprites the 16:9 view's shift puts on x 0** (checked 2026-12-17, no change): the VDP takes a sprite
   at x 0 as a mask for its lines, so shift_vram moving one there would hide others. A probe over the whole
   TAS, two late fuzz branches and the 23 stage inputs in 16:9: 0 such sprites, and the game itself uses
