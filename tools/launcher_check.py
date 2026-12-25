@@ -126,9 +126,10 @@ press play
 """, [])
     ok = plan is not None and plan["rom"].replace("\\", "/") == rom.replace("\\", "/") and plan["netplay"] == [] \
         and plan["options"].get("lives") == "inf" and plan["options"].get("start_stage") == "avalon_a4" \
-        and plan["options"].get("full_rate_2p") == "1"
+        and plan["options"].get("full_rate_2p") == "1" and plan["options"].get("unlimited_sprites") == "1"
     ok = ok and "lives = inf" in ini and "start_stage = avalon_a4" in ini and "widescreen = 16:9" in ini \
-        and "[rom]" in ini and "show = 1" in ini and "[netplay]" not in ini and "full_rate_2p" not in ini
+        and "[rom]" in ini and "show = 1" in ini and "[netplay]" not in ini and "full_rate_2p" not in ini \
+        and "unlimited_sprites" not in ini
     check("play", ok, f"plan {plan}, ini {ini.count(chr(10))} lines" + ("" if ok else f"\n{r.stderr[-600:]}\n{ini}"))
 
     # 2. host four players: hub, seat 0, its port, players=4 into the options

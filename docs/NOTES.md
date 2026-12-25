@@ -1375,8 +1375,9 @@ text changed. The notes below keep the old name.)
 
 ### unlimited_sprites: no per-line sprite limits in the 4:3 picture (2026-12-25)
 
-`unlimited_sprites=0|1`, the picture only, each seat's own online, off by default (whether it should be on is
-the user's call). The VDP draws at most 20 sprites, or 320 px of them, on a line. The wide view and players 3-4
+`unlimited_sprites=auto|0|1`, the picture only, each seat's own online. On by default (the user, the same day: "make
+it default on"): `auto` is on in a played run and off with no window, as `full_rate_2p`, so the headless checks still
+compare the original's picture. The VDP draws at most 20 sprites, or 320 px of them, on a line. The wide view and players 3-4
 already lifted that; the 4:3 picture with one or two players kept it.
 
 - **How.** `machine.cpp` `sprite_limits()`, before every render, sets the renderer's switch

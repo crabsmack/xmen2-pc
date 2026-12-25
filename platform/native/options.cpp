@@ -2,8 +2,8 @@
  * enhancement is a runtime option of the one release runner, off by default, except music_voices
  * (the user, 2026-10-24: "as an option (default on)"; 2026-10-27: its `full`, the default) and
  * sample_retime and sample_smooth (2026-10-30: "default on"), which change only the sound, and high_fps and widescreen, `auto` (the user, 2026-10-30), which
- * follow the display and change only the picture (no window: off, so every headless check is
- * unchanged).
+ * follow the display, and unlimited_sprites (2026-12-25: "make it default on"), which change only the
+ * picture (no window: off, so every headless check is unchanged).
  *
  *   --options --json     print the options (default, values, the effective value) and exit 0
  *   --options K=V,K=V    set them for this run
@@ -59,9 +59,10 @@ static OptDef s_defs[] = {
     { "widescreen", { "auto", "0", "16:10", "16:10-gameplay", "16:9", "16:9-gameplay", "19.5:9", "19.5:9-gameplay",
                       "20:9", "20:9-gameplay", nullptr },
       "the wide view in levels, 0 = off (R5-R8): 16:10, 16:9, 19.5:9 or 20:9 (or any W:H between 16:10 and 20:9) = the picture only, the game plays as in 4:3; the same with -gameplay = objects activate across the wide view too and the camera keeps it inside the level (R6); auto = the display's own shape when it is wider than 3:2 (a wider one than 20:9 as 20:9), the picture only, else off", "auto" },
-    /* (2026-12-25; off by default: whether it is on is the user's call, not yet made) */
-    { "unlimited_sprites", { "0", "1", nullptr },
-      "every sprite the game draws, on every line: 1 = without the Mega Drive's limit of 20 sprites or 320 pixels of them on a line, past which sprites flicker or lose rows; 0 = with it (the original). The picture only, and the wide view and three or more players are always without it", "0" },
+    /* on by default (the user, 2026-12-25: "make it default on"); auto, as full_rate_2p's: off with no
+       window, so every headless check still compares the original's picture */
+    { "unlimited_sprites", { "auto", "0", "1", nullptr },
+      "every sprite the game draws, on every line: 1 = without the Mega Drive's limit of 20 sprites or 320 pixels of them on a line, past which sprites flicker or lose rows; 0 = with it (the original). The picture only, and the wide view and three or more players are always without it; auto = 1 when played (0 in headless runs)", "auto" },
     /* cheats (the user, 2026-10-21; not phase-6 criteria) */
     { "lives", { "0", "inf", "1", "5", "20", "99", nullptr },
       "cheat: lives at a new game (any 1-99; 0 = the original's 9), inf = lives are never spent", "0" },
@@ -111,7 +112,7 @@ static std::string s_ini_path, s_exe_dir;
 static int s_ini_found;
 static std::string s_ini_rom;   /* [rom] path: the ROM a run without one on the command line plays */
 static int s_auto_hz, s_auto_wide;   /* what auto means on this display (0 until a window has looked); s_auto_wide: px per side */
-static int s_played;                 /* a played run (options_set_played): full_rate_2p=auto is on */
+static int s_played;                 /* a played run (options_set_played): full_rate_2p=auto and unlimited_sprites=auto are on */
 
 static OptDef *find(const std::string &k)
 {
@@ -288,7 +289,8 @@ static void apply(void)
     g_opt.sample_smooth = find("sample_smooth")->value == "1";
     g_opt.fm_chip = find("fm_chip")->value == "ym3438";
     g_opt.fm_filter = find("fm_filter")->value == "1";
-    g_opt.unlimited_sprites = find("unlimited_sprites")->value == "1";
+    const std::string &us = find("unlimited_sprites")->value;
+    g_opt.unlimited_sprites = us == "1" || (us == "auto" && s_played);
 }
 
 static std::string json_str(const std::string &s)
@@ -309,15 +311,17 @@ static std::string effective(const OptDef &d)
     if (!strcmp(d.name, "high_fps")) return std::to_string(g_opt.high_fps);
     if (!strcmp(d.name, "widescreen")) return g_opt.widescreen ? options_aspect_name(g_opt.ws_margin) : "0";
     if (!strcmp(d.name, "full_rate_2p")) return g_opt.full_rate_2p ? "1" : "0";
+    if (!strcmp(d.name, "unlimited_sprites")) return g_opt.unlimited_sprites ? "1" : "0";
     return d.value;
 }
 
 /* A played run (main.cpp, once its window is open, before any online session seals the options):
-   full_rate_2p=auto is on */
+   full_rate_2p=auto and unlimited_sprites=auto are on */
 void options_set_played(void)
 {
     s_played = 1;
     if (find("full_rate_2p")->value == "auto") g_opt.full_rate_2p = 1;
+    if (find("unlimited_sprites")->value == "auto") g_opt.unlimited_sprites = 1;
 }
 
 /* {"opt": "v", ...}: the effective values (the trace's "options"), auto resolved */

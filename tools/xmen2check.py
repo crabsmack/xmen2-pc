@@ -1562,7 +1562,8 @@ two keys and two controller inputs for every button (click a box, press the key 
 controllers work as they are (Xbox, PlayStation, Switch, 8BitDo, ...), unknown ones with their
 buttons in order; a gamecontrollerdb.txt in this folder adds more. Online: player 1's controls.
 
-The picture, by default as your display allows (auto); widescreen=0,high_fps=0 for the original's:
+The picture, by default as your display allows (auto); widescreen=0,high_fps=0,
+unlimited_sprites=0 for the original's:
     high_fps=144        frames in between the game's own, for a 120/144/165/240 Hz display
                         (any rate from 61 to 1000). auto: the display's rate if over 60 Hz
     pacing=display      experimental: pictures on the display's refreshes (vsync), each at the
@@ -1587,10 +1588,9 @@ The picture, by default as your display allows (auto); widescreen=0,high_fps=0 f
                         whole multiple that fits, sharp, with a border. nearest: fills the
                         window, sharp, but some pixels a screen pixel wider than others.
                         At an exact multiple (the 3x window) all three are the same
-    unlimited_sprites=1 every sprite drawn, without the Mega Drive's limit of 20 sprites, or 320
-                        pixels of them, on one line, past which they flicker or lose rows. The
-                        wide view and games with three or more players always draw them all.
-                        Default: 0, the limit, as the cartridge
+    unlimited_sprites=0 the Mega Drive's limit of 20 sprites, or 320 pixels of them, on one line,
+                        past which they flicker or lose rows. By default (auto) every sprite is
+                        drawn; the wide view and three or more players always draw them all
 Two or more players at the full 60 frames a second by default (auto); full_rate_2p=0 for
 the original's half rate (30 whenever two or more are in).
 Enhancements, each off unless you turn it on:

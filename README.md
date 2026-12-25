@@ -164,8 +164,8 @@ By default the game plays exactly like the cartridge: every option that changes 
 unless you turn it on. What is on by default changes only what you see and hear, never the game:
 the picture follows your display (`widescreen` and `high_fps` are `auto`), `music_voices`
 plays the music on chips of its own, `sample_retime` and `sample_smooth` play the sound
-driver's samples at a steady rate and smoothed.
-`widescreen=0,high_fps=0,music_voices=0,sample_retime=0,sample_smooth=0` gives
+driver's samples at a steady rate and smoothed, and `unlimited_sprites` draws every sprite.
+`widescreen=0,high_fps=0,unlimited_sprites=0,music_voices=0,sample_retime=0,sample_smooth=0` gives
 the cartridge's picture and sound. F4-F12 say on screen what they did.
 
 The launcher's Options page sets them, with a description of each. They can also go on the
@@ -197,7 +197,7 @@ path = C:\Games\xmen2.bin
 | `shader_preset=PATH` | The picture through a RetroArch shader preset (`.slangp`): see [Shader presets](#shader-presets). F8 turns it off and on. The default, empty, is the plain picture |
 | `scaling=integer` | How the picture is enlarged to the window: see [Scaling](#scaling). F4 switches it. The default, `sharp_bilinear`, fills the window with every pixel the same size |
 | `pacing=display` | Experimental, not yet measured on a live display: pictures go out on the display's refreshes (vsync), each at the refresh nearest its time, and with `high_fps` each refresh shows the game at its own moment (`high_fps` is then at most that rate). The default, `timer`, shows them by the PC's clock, as before. If the display holds pictures back (a locked, hidden or minimized window), the timer takes over for 5 s at a time |
-| `unlimited_sprites=1` | Every sprite is drawn, without the Mega Drive's limit of 20 sprites, or 320 pixels of them, on one line, past which they flicker or lose rows. The picture only: the game is the same. The wide view and games with three or more players always draw them all, so it matters in the 4:3 picture with one or two players. The default, `0`, has the limit, as the cartridge |
+| `unlimited_sprites=0` | The Mega Drive's limit of 20 sprites, or 320 pixels of them, on one line, past which they flicker or lose rows, as on the cartridge. The default, `auto`, draws every sprite (and is off in headless test runs, which show the original). The picture only: the game is the same. The wide view and games with three or more players always draw them all, so it matters in the 4:3 picture with one or two players |
 | `full_rate_2p=0` | The original's half rate: 30 frames a second whenever two or more players are in. The default, `auto`, plays them at the full 60 (and is off in headless test runs, which play the original) |
 | `players=4` | Three or four players, on one PC (a controller each, in plug-in order) or online: players 3 and 4 join at the player select, with their own panels; the camera keeps everyone in view, and their characters' music parts play on sound chips of their own |
 | `lives=inf` | Lives are never spent (or `lives=N`, 1-99) |

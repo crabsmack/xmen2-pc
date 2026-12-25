@@ -43,7 +43,7 @@ typedef struct XmOptions {
                            host_present_refresh); 0: by the clock (the default); presentation only */
     int unlimited_sprites;   /* 1: no limit of 20 sprites or 320 px of them a line in the 4:3 picture with one or two
                            players (machine.cpp sprite_limits; the wide view and players 3-4 never have it); 0 the
-                           VDP's (the original, the default); presentation only */
+                           VDP's (the original); on by default in played runs, presentation only */
     /* shader_preset (a path, presentation only) is the host side's alone, never the game's: not here but
        options_shader_preset() (platform/native/native.h, read by platform/native/shader.cpp) */
 } XmOptions;

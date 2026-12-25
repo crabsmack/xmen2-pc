@@ -83,7 +83,7 @@ struct ValLabel { const char *v, *label; };
 struct Shown {
     const char *key, *group, *label, *help;
     std::vector<ValLabel> vals;   /* labels for listed values; a value without one shows as itself */
-    bool checkbox;                /* a 0/1 option */
+    bool checkbox;                /* a 0/1 option (one whose default is auto: a tick is auto where that means on) */
     const char *cart = nullptr;   /* the cartridge's own setting, where the default isn't it (picture, sound) */
 };
 
@@ -138,7 +138,7 @@ const std::vector<Shown> &shown_table()
         {"unlimited_sprites", "Picture", "No sprite limits",
          "The Mega Drive draws at most 20 sprites, or 320 pixels of them, on one line; past that they flicker or lose "
          "rows. On: every sprite is drawn. The wide view and games with three or more players always draw them all. "
-         "Off: as the cartridge.", {}, true},
+         "Off: as the cartridge.", {}, true, "0"},
         {"music_voices", "Sound", "Music voices",
          "The music on sound chips of its own, so no part or sound effect takes its notes, and each player's part plays "
          "in full. The cartridge has one set of chips, and with two players or more the game thins each part.",
@@ -225,7 +225,7 @@ std::string help_text(const Shown *sh)
 /* what `auto` will be on this display (options.cpp options_detect_display's rule), "" if unknown */
 std::string auto_here(const char *key)
 {
-    if (!strcmp(key, "full_rate_2p")) return "1";   /* auto: on in every played run, which the launcher starts */
+    if (!strcmp(key, "full_rate_2p") || !strcmp(key, "unlimited_sprites")) return "1";   /* auto: on in every played run, which the launcher starts */
     if (!strcmp(key, "widescreen") && g_disp_w > 0 && g_disp_h > 0) {
         int m = options_auto_margin(g_disp_w, g_disp_h);
         return m ? options_aspect_name(m) : "0";
@@ -467,8 +467,8 @@ void option_row(State &S, int i)
     ImGui::SameLine(LABEL_W);
     ImGui::SetNextItemWidth(FIELD_W);
     if (sh && sh->checkbox) {
-        bool b = cur == "1";
-        if (ImGui::Checkbox(b ? "On" : "Off", &b)) options_set(i, b ? "1" : "0");
+        bool b = cur == "1" || (cur == "auto" && auto_here(key) == "1");
+        if (ImGui::Checkbox(b ? "On" : "Off", &b)) options_set(i, !b ? "0" : vals[0] == "auto" ? "auto" : "1");
     } else if (!strcmp(key, "shader_preset")) {   /* a path: the field, Browse... and None */
         static char buf[1024];
         static std::string shown_for = "\x01";
@@ -585,7 +585,7 @@ void play_page(State &S)
         if (!differs_from_cart(i)) continue;
         const Shown *sh = shown(options_name(i));
         ImGui::BulletText("%s: %s", sh ? sh->label : options_name(i),
-                          sh && sh->checkbox ? (cur == "1" ? "on" : "off") : value_label(i, cur).c_str());
+                          sh && sh->checkbox ? (cur == "1" || (cur == "auto" && auto_here(sh->key) == "1") ? "on" : "off") : value_label(i, cur).c_str());
         n++;
     }
     if (!n) ImGui::TextColored(C_DIM, "Nothing: it looks, sounds and plays exactly like the cartridge.");

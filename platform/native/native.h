@@ -31,7 +31,7 @@ int         options_scaling(void);                  /* SCALE_* (host_sdl.cpp dra
 void        options_toggle_scaling(void);           /* played: F4, the next of the three */
 void        options_detect_display(int w, int h, int hz, bool aspect);   /* high_fps/widescreen auto (host_sdl.cpp) */
 bool        options_high_fps_auto(void);            /* high_fps is auto (a display change looks again) */
-void        options_set_played(void);               /* a played run: full_rate_2p=auto is on (main.cpp) */
+void        options_set_played(void);               /* a played run: full_rate_2p=auto and unlimited_sprites=auto are on (main.cpp) */
 std::string options_ini_rom(void);                  /* xmen2.ini's [rom] path ("" if none) */
 bool        options_remember_rom(const std::string &path);   /* writes it there; false if it can't */
 /* the launcher's view of the table and of xmen2.ini (launcher.cpp) */
