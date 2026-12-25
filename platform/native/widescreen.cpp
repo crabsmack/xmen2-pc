@@ -699,7 +699,6 @@ extern "C" void ws_frame_setup(void)
         if (s_renderer_wide) {   /* turned off: the renderer as it was */
             gvdp_set_ws_canvas(0);
             gvdp_set_ws_extra(0);
-            gvdp_set_unlimited_sprites(0);
             gvdp_set_signed_sprite_x(0);
             gvdp_set_plane_hook(nullptr);
             s_far_m = 0;
@@ -711,9 +710,6 @@ extern "C" void ws_frame_setup(void)
     s_renderer_wide = 1;
     gvdp_set_ws_canvas(ws_canvas_width());
     gvdp_set_ws_bar_black(1);
-    /* a wider line shows more sprites than the VDP's 20 a line; the native machine's status
-       never shows the overflow flag, so this is the picture only */
-    gvdp_set_unlimited_sprites(1);
     int m = view_margin();
     int shift = m && m8(0xFFC79E) ? shift_for(s16at(0xFFCD72), m, nullptr, nullptr) : 0;
     static const int cam_every = getenv("XMEN2_WS_CAM") ? atoi(getenv("XMEN2_WS_CAM")) : 0;   /* diagnosing */

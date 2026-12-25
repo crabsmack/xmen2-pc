@@ -135,6 +135,10 @@ const std::vector<Shown> &shown_table()
          "multiple, such as the 3x window, all three look the same. F4 switches it while playing.",
          {{"sharp_bilinear", "Even pixels (default)"}, {"integer", "Whole number (border)"}, {"nearest", "Sharp (uneven sizes)"}},
          false},
+        {"unlimited_sprites", "Picture", "No sprite limits",
+         "The Mega Drive draws at most 20 sprites, or 320 pixels of them, on one line; past that they flicker or lose "
+         "rows. On: every sprite is drawn. The wide view and games with three or more players always draw them all. "
+         "Off: as the cartridge.", {}, true},
         {"music_voices", "Sound", "Music voices",
          "The music on sound chips of its own, so no part or sound effect takes its notes, and each player's part plays "
          "in full. The cartridge has one set of chips, and with two players or more the game thins each part.",

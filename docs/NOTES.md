@@ -1373,6 +1373,36 @@ text changed. The notes below keep the old name.)
   state as compared at those sync points; `XMEN2_WS_CAM=n` prints the camera, its limits, the FG
   map and the shift every n frames.
 
+### unlimited_sprites: no per-line sprite limits in the 4:3 picture (2026-12-25)
+
+`unlimited_sprites=0|1`, the picture only, each seat's own online, off by default (whether it should be on is
+the user's call). The VDP draws at most 20 sprites, or 320 px of them, on a line. The wide view and players 3-4
+already lifted that; the 4:3 picture with one or two players kept it.
+
+- **How.** `machine.cpp` `sprite_limits()`, before every render, sets the renderer's switch
+  (`gvdp_set_unlimited_sprites`) from the option, the wide view and the number of players: the one place that sets
+  it (widescreen.cpp and players.cpp did, each for itself). Link order, priority and x = 0 masking stay. The
+  game's own stop at 80 sprites (`SPR_STOP`) is its memory, and stays.
+- **The check.** `XMEN2_SPRITE_CHECK=1` (`sprite_check.cpp`) compares the sprite each pixel shows with a second
+  reading of the sprite table that has no limit; it reads what was drawn, not the switch.
+  `uv run tools/spritecheck.py OUT --against $XMEN2_REFS` plays the corpus with the option off and on.
+- **One player, mostly: rare.** The corpus (76 runs, 407,950 frames): off, 1,240 rows on 79 frames lose sprites, 67 of
+  the pictures change, in 3 runs (the attract mode 64 frames, fuzz-25200-s2 12, scenario-options-menu 3), none on
+  the TAS. On, 0 rows, with the same 1,602 rows over the limits. All 2,042,653 sync rows are equal on and off, and
+  only frames that lost sprites have another picture. x = 0 masks on 78 rows either way.
+- **Two players: more.** The 22 stage inputs (`game/mp_inputs/scene*`, `players=2,full_rate_2p=1`, 66,929 frames): off,
+  7,532 rows on 1,134 frames, in 7 stages; 790 of them in scene42 (41% of its frames), 216 in scene3, 98 in scene22.
+  On, 0. The 22 digests are equal.
+- **The game's own stop** left no piece out in any of these runs (`mp.sprites_dropped` 0).
+- **Unchanged with it off:** every sync row and picture of the 76 runs equals the earlier runner's, and the three
+  presentation references (144 Hz, 16:9, four players) are equal.
+- **Online**: two seats, off at the host and on at the guest, `latency=200,jitter=50,loss=1`: 39 rollbacks each, the
+  1,908 digest rows equal. It isn't in the host's sealed text, so `NP_VERSION` stays.
+- **Looked at**: scene42's frame 1649 (the most pixels lost): the boss's foreleg is mostly missing with it off, whole
+  with it on.
+- **Not done**: gate.py (no game C changed) and a full phase run; nobody has played with it on. launcher_check 15/16:
+  its pad self-test wants no real controller plugged in, and fails the same way on older builds while one is.
+
 ### E4: high frame rate (2026-10-21)
 
 - **Timing** (R4: no added latency): `platform/native/present.cpp`. Runner frame k's picture R_k

@@ -163,6 +163,7 @@ uv run tools/xmen2check.py trace-group --runs RUNS.json [--fb|--options ...|--st
 #   copies (fixed base, one XMEN2_GS_COOKIE per group) can load a state; a runner started by hand can't.
 #   A group with pictures also splits every run over --segment-frames (4000; 0 = the control): a --no-pixels
 #   producer saves the states, segments play from them, the harness joins the files (NOTES "Split runs").
+uv run tools/spritecheck.py OUT --against $XMEN2_REFS   # unlimited_sprites: sprites lost to the per-line limits, off and on (~25 min)
 uv run tools/statecheck.py               # cross-process state loads + negative control (~40 min)
 uv run tools/soundcheck.py [--only boot,18] [--players 4,3] [--seeds 1,40,78]   # music_voices: each part song's
 #   notes on the music machines vs a reference, note for note, and full's parts as a superset of them; XMEN2_KEYON_LOG=FILE logs the notes

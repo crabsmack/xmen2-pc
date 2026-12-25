@@ -320,7 +320,7 @@ static void host_sprites(void *user, const GVDP *v, const GVDPSpriteLayer *layer
    the main table's first 80 slots, ends its chain there (a link past 80 would make the VDP read past
    the table); and players 1-2's panels in the table show their portraits (portrait_panel) from their
    panel tiles, the X discs there for the render only. After it, VRAM as it was: the game never sees
-   the portraits. And no per-line sprite limits (R6). */
+   the portraits. And no per-line sprite limits (R6; machine.cpp sprite_limits). */
 static uint16_t s_sat_patched[80];
 static uint8_t s_link_was[80];
 static int s_npatched;
@@ -328,7 +328,7 @@ static const uint16_t k_panel_tile[2] = { 0x7E8, 0x7D0 };   /* players 1-2's pan
 static uint8_t s_panel_was[2][16 * 32];
 static int s_panel_swapped[2];
 /* keep: the live VDP, put back by players_frame_restore; else a copy (present.cpp's workers), thrown
-   away after its render. The sprite-limit setting is the live frame's (players_frame_setup sets it) */
+   away after its render. The sprite-limit setting is the live frame's (machine.cpp sprite_limits) */
 static void frame_setup(GVDP *v, bool keep)
 {
     if (keep) s_npatched = 0;
@@ -365,7 +365,6 @@ static void frame_setup(GVDP *v, bool keep)
 void players_frame_setup(void)
 {
     if (g_opt.players <= 2) return;
-    gvdp_set_unlimited_sprites(1);
     frame_setup(&g_machine.vdp, true);
 }
 
@@ -394,6 +393,7 @@ extern "C" void plat_spr_dropped(int n) { players_spr_dropped(n); }
 void players_video_init(void)
 {
     if (g_opt.players > 2) gvdp_set_host_sprites(host_sprites, nullptr);
+    else sprite_check_init();
     state_section_range("p34video", s_chr, sizeof s_chr);
     state_section_range("p34video", s_hud, sizeof s_hud);
     state_section_range("p34video", s_panel_made, sizeof s_panel_made);

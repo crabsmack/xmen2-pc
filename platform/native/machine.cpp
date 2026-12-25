@@ -901,6 +901,14 @@ static void sat_check(const GVDP *v)
 extern "C" uint64_t machine_sat_mismatch(void) { return s_sat_mismatch; }
 extern "C" uint64_t machine_sat_checks(void) { return s_sat_checks; }
 
+/* Before every render: whether the VDP's per-line sprite limits (20 sprites, 320 px) hold. A wider line and
+   three or more players' tables show more than they allow; in the 4:3 picture they are the option's. The
+   native machine's status never shows the overflow flag, so this is the picture only. */
+static void sprite_limits(void)
+{
+    gvdp_set_unlimited_sprites(g_opt.unlimited_sprites || g_opt.widescreen || g_opt.players > 2);
+}
+
 extern "C" void plat_sync_point(void)
 {
     if (s_depth) return;
@@ -911,6 +919,7 @@ extern "C" void plat_sync_point(void)
         ws_frame_check();
         return;
     }
+    sprite_limits();
     players_frame_setup();   /* phase 7: three or more players' sprites past the hardware's 80 */
     sat_check(&g_machine.vdp);
     if (s_pixels_off) {}   /* the frame's pixels only: present.cpp's frames in between are planned and counted */

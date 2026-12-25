@@ -250,6 +250,7 @@ int  ws_render_shift(void);   /* R8: px the render camera moves the frame being 
 /* present.cpp / main.cpp / machine.cpp (phase 6 R4) */
 uint64_t machine_sat_mismatch(void);        /* renders whose sprite table copy disagreed with VRAM (sat_check) */
 uint64_t machine_sat_checks(void);          /* renders sat_check looked at */
+void sprite_check_init(void);               /* XMEN2_SPRITE_CHECK=1: what the per-line limits left out (sprite_check.cpp) */
 struct GVDP;
 void machine_render_copy(struct GVDP *v, uint32_t *fb, int stride, int rows);   /* a copy of it, on any thread */
 void plat_after_render(void);               /* the frame begun is rendered: high_fps's frames */

@@ -1587,6 +1587,10 @@ The picture, by default as your display allows (auto); widescreen=0,high_fps=0 f
                         whole multiple that fits, sharp, with a border. nearest: fills the
                         window, sharp, but some pixels a screen pixel wider than others.
                         At an exact multiple (the 3x window) all three are the same
+    unlimited_sprites=1 every sprite drawn, without the Mega Drive's limit of 20 sprites, or 320
+                        pixels of them, on one line, past which they flicker or lose rows. The
+                        wide view and games with three or more players always draw them all.
+                        Default: 0, the limit, as the cartridge
 Two or more players at the full 60 frames a second by default (auto); full_rate_2p=0 for
 the original's half rate (30 whenever two or more are in).
 Enhancements, each off unless you turn it on:
@@ -1648,8 +1652,8 @@ screen), F8 the shader preset, F4 the scaling.  {exe} --options --json lists the
 Online (rollback netplay, two to four players, each on their own machine with their own
 cartridge file). The host (seat 0) chooses the options that change the game (players,
 widescreen=16:9-gameplay, full_rate_2p, the cheats and tweaks) and every seat plays with them;
-high_fps, shader_preset, scaling, music_voices, sample_retime, sample_smooth, fm_chip, fm_filter and the wide
-view are each seat's own (F9 and F10 work), except that with wide gameplay on the host's side the view is the
+high_fps, unlimited_sprites, shader_preset, scaling, music_voices, sample_retime, sample_smooth, fm_chip,
+fm_filter and the wide view are each seat's own (F9 and F10 work), except that with wide gameplay on the host's side the view is the
 host's too. What the host's settings change is listed on each joiner's screen as the game starts.
 There is no lobby: one player hosts, the others connect to the host. Everyone needs the same
 release. The launcher's Online page does it with a join code: the host presses Get a code (the

@@ -59,6 +59,9 @@ static OptDef s_defs[] = {
     { "widescreen", { "auto", "0", "16:10", "16:10-gameplay", "16:9", "16:9-gameplay", "19.5:9", "19.5:9-gameplay",
                       "20:9", "20:9-gameplay", nullptr },
       "the wide view in levels, 0 = off (R5-R8): 16:10, 16:9, 19.5:9 or 20:9 (or any W:H between 16:10 and 20:9) = the picture only, the game plays as in 4:3; the same with -gameplay = objects activate across the wide view too and the camera keeps it inside the level (R6); auto = the display's own shape when it is wider than 3:2 (a wider one than 20:9 as 20:9), the picture only, else off", "auto" },
+    /* (2026-12-25; off by default: whether it is on is the user's call, not yet made) */
+    { "unlimited_sprites", { "0", "1", nullptr },
+      "every sprite the game draws, on every line: 1 = without the Mega Drive's limit of 20 sprites or 320 pixels of them on a line, past which sprites flicker or lose rows; 0 = with it (the original). The picture only, and the wide view and three or more players are always without it", "0" },
     /* cheats (the user, 2026-10-21; not phase-6 criteria) */
     { "lives", { "0", "inf", "1", "5", "20", "99", nullptr },
       "cheat: lives at a new game (any 1-99; 0 = the original's 9), inf = lives are never spent", "0" },
@@ -285,6 +288,7 @@ static void apply(void)
     g_opt.sample_smooth = find("sample_smooth")->value == "1";
     g_opt.fm_chip = find("fm_chip")->value == "ym3438";
     g_opt.fm_filter = find("fm_filter")->value == "1";
+    g_opt.unlimited_sprites = find("unlimited_sprites")->value == "1";
 }
 
 static std::string json_str(const std::string &s)
@@ -430,14 +434,14 @@ void options_set_widescreen(int on)
 }
 
 /* Netplay (phase 7 R10, R12): the options that change the game are the host's, sealed into the
-   session; each player keeps the presentation ones: high_fps, music_voices, sample_retime,
+   session; each player keeps the presentation ones: high_fps, unlimited_sprites, music_voices, sample_retime,
    sample_smooth, fm_chip and fm_filter (the sound only: not in the canonical digest), and widescreen unless the
    host's is a -gameplay one (then it is in the text, and only with that value). The text is `k=v,...` in
    table order. */
 static bool presentation_only(const OptDef &d, bool ws_gameplay)
 {
     return !strcmp(d.name, "high_fps") || !strcmp(d.name, "pacing") || !strcmp(d.name, "shader_preset") ||
-           !strcmp(d.name, "scaling") ||
+           !strcmp(d.name, "scaling") || !strcmp(d.name, "unlimited_sprites") ||
            !strcmp(d.name, "music_voices") ||
            !strcmp(d.name, "sample_retime") ||
            !strcmp(d.name, "sample_smooth") || !strcmp(d.name, "fm_chip") || !strcmp(d.name, "fm_filter") ||

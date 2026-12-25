@@ -44,6 +44,7 @@ target_sources(XMen2Native PRIVATE
     "${CMAKE_SOURCE_DIR}/platform/native/state.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/rewind.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/players.cpp"
+    "${CMAKE_SOURCE_DIR}/platform/native/sprite_check.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/sound2.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/sample_retime.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/capture.cpp"

@@ -197,6 +197,7 @@ path = C:\Games\xmen2.bin
 | `shader_preset=PATH` | The picture through a RetroArch shader preset (`.slangp`): see [Shader presets](#shader-presets). F8 turns it off and on. The default, empty, is the plain picture |
 | `scaling=integer` | How the picture is enlarged to the window: see [Scaling](#scaling). F4 switches it. The default, `sharp_bilinear`, fills the window with every pixel the same size |
 | `pacing=display` | Experimental, not yet measured on a live display: pictures go out on the display's refreshes (vsync), each at the refresh nearest its time, and with `high_fps` each refresh shows the game at its own moment (`high_fps` is then at most that rate). The default, `timer`, shows them by the PC's clock, as before. If the display holds pictures back (a locked, hidden or minimized window), the timer takes over for 5 s at a time |
+| `unlimited_sprites=1` | Every sprite is drawn, without the Mega Drive's limit of 20 sprites, or 320 pixels of them, on one line, past which they flicker or lose rows. The picture only: the game is the same. The wide view and games with three or more players always draw them all, so it matters in the 4:3 picture with one or two players. The default, `0`, has the limit, as the cartridge |
 | `full_rate_2p=0` | The original's half rate: 30 frames a second whenever two or more players are in. The default, `auto`, plays them at the full 60 (and is off in headless test runs, which play the original) |
 | `players=4` | Three or four players, on one PC (a controller each, in plug-in order) or online: players 3 and 4 join at the player select, with their own panels; the camera keeps everyone in view, and their characters' music parts play on sound chips of their own |
 | `lives=inf` | Lives are never spent (or `lives=N`, 1-99) |
@@ -252,7 +253,7 @@ At an exact multiple all three are the same. With a shader preset, the preset dr
 
 Rollback netplay for two to four players, each on their own machine with their own ROM file.
 The host (seat 0) chooses the options that change the game, and every seat plays with them.
-The picture and sound options (`high_fps`, the wide view, `shader_preset`, `scaling`, `music_voices`,
+The picture and sound options (`high_fps`, the wide view, `unlimited_sprites`, `shader_preset`, `scaling`, `music_voices`,
 `sample_retime`, `sample_smooth`, `fm_chip`, `fm_filter`) are each seat's own,
 except that with wide gameplay on the host's side (`widescreen=16:9-gameplay` or another shape) the view is the host's
 too, with black bars on a screen of another shape (F10 is off). The host's Online page lists what every player gets, and
