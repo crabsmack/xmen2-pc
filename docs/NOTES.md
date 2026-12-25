@@ -2253,6 +2253,49 @@ Criteria, rulings (R1-R10) and the measurement contract: xmen2disasm `docs/phase
     = holds over 3 s); no criterion fails on it yet.
   - NP_VERSION 7: the library's episodes and repairs changed, so older versions are refused.
   - rbengine stays at 2a03e73 (upstream has moved; nothing here needs it).
+- **A seat far too slow, and a seat that stopped correcting** (2026-12-25; recomp-net fork, branch
+  `lost-corrections`, a3f0085; no message changes). A correction the driver can't apply before its tick leaves the
+  snapshots (64) is LOST: this seat ran the tick on a guess, and the games part when the game read that pad. Our online
+  checks ran every seat at full speed, so none had shown it. Three causes, all in the shipped v1.11.0:
+  - **The refusing seat has no pads that far yet.** A correction reaches up to the last tick of the seat that opens it.
+    A seat at 6-10 ticks a second is up to 9 ticks behind, more than its input delay (5), so it must refuse, and did so
+    at every retry, 30 ticks on. Now the seat that was refused runs no new tick until the others' pads reach it, then
+    corrects at once (at most 4 waits a tick, 5 s each; `XMEN2_RB_RETRY_HOLD=0`: off).
+  - **A seat's corrections refused for the rest of the match** (3-4 seats; nobody had reported it). A seat with an
+    unsettled tick makes the others load no later than that tick. Only an episode whose span held the tick lifted that
+    cap; when the seat settled it by itself the cap stayed, aged out of the snapshots, and each later correction was
+    "refused ... no snapshot in reach" with its tick well inside them. No slow seat needed: 2 of 8 four-seat sessions at
+    50 ms with forced wrong guesses had such seats (67-83 refusals). Any episode agreed past the cap lifts it now.
+  - **The back-off outlasts the snapshots** (seen once, 4 seats): with the load 21 ticks before the mismatch, the retry
+    after a lost packet and the 30-tick back-off came one tick too late. Now retried through the back-off when the load
+    is about to leave the peers' snapshots (`XMEN2_RB_URGENT_RETRY=0`: off). It fired in 5 of 24 sessions, all equal; no
+    live run shows the difference by itself, the library's unit test does.
+  - **Measured**, stage input 1, one seat slowed from tick 280 (`--slow 0:140@280`: 6-7 ticks a second; the desync is at
+    tick 300, the first press after it):
+
+    | Seats, slow one, link | Before | Now |
+    |---|---|---|
+    | 2, host or guest, clean | desync, 16 / 12 lost | equal, 1 wait, 1.4 / 1.3 s |
+    | 2, host, mid | desync, 12 lost | equal, 1 wait, 0.9 s |
+    | 2, host, bad | desync, 12 lost | equal, 3 waits, 1.3 s at most |
+    | 3-4, bad | 1 of 5 sessions lost 2 | 20 sessions equal, none lost; 1.3-3.9 s at most |
+
+    With the first fix alone, 15 sessions of 3-4 seats on `bad`: one desync (32 lost), one more with 2 lost.
+  - **A confirmed tick is final**: the driver called a tick confirmed on the agreed digests alone, also while it ran on a
+    guess, and the achievements read confirmed ticks. One of 2 four-seat sessions (the old driver, forced guesses; none of 4 with two) had a tick
+    confirmed on a guess and two that ended in another state; it now stops before a guess, a correction owed and
+    an open episode: 0 in 53 sessions.
+  - **With released versions**: v1.11.0 as host and as guest against this one, clean, mid and bad links, forced guesses,
+    and as host of four seats: equal. The old driver on the slow host and this one on the guest: equal (one side having it
+    is enough for the corrections that side opens). So this change alone doesn't need a new NP_VERSION.
+  - **Left out**, because it never cost a correction here: ending the hold after a commit when another seat of more than
+    two opens a correction ("busy in tiphold" refusals happen; none ended LOST).
+  - `xmen2check.py netplay`: `--slow I:MS@T` (XMEN2_NP_SLOW), `--seat-env I:K=V` (`*`: every seat), `--seat-exe I:EXE`
+    (another build's seat). Each seat reports `lost`, `refused`, `holds`, `urgent`, `longest_wait_ms`, and
+    `confirmed_guess` / `confirmed_changed`: ticks whose pads / state at the end aren't what they were when confirmed.
+    (Compared at each rerun instead, it blamed the driver for ticks confirmed on real pads and run again on a guess.)
+    `desyncs` stayed 0 in every desync above: only the digests of the seats against each other or the offline run tell.
+    Phase 7's M3 has the slow host and its control (the wait off: a desync).
 - **Sprites the 16:9 view's shift puts on x 0** (checked 2026-12-17, no change): the VDP takes a sprite
   at x 0 as a mask for its lines, so shift_vram moving one there would hide others. A probe over the whole
   TAS, two late fuzz branches and the 23 stage inputs in 16:9: 0 such sprites, and the game itself uses

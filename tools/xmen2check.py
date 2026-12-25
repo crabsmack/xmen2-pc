@@ -2033,11 +2033,24 @@ def cushion_holds(text: str) -> dict:
             "over": sum(h > CUSHION_HOLD_MAX_MS for h in held)}
 
 
+ROLLBACK_LINES = {   # the rollback driver's own words in a seat's log
+    "refused": "peer NACK", "lost": "RB correction LOST", "holds": "RB retry hold tick=", "holds_given_up": "given up after",
+    "chain_stalls": "RB chain stall", "urgent": "RB urgent retry tick="}
+
+
+def rollback_counts(text: str) -> dict:
+    """What a seat's log says of its corrections: refused by another seat, LOST (no replay can apply it any
+    more: the seats' games part), held for the other seats' rows. NOTES "A seat far too slow"."""
+    return {k: text.count(w) for k, w in ROLLBACK_LINES.items()}
+
+
 def cmd_netplay(a) -> dict:
     """Phase 7 (P7-multiplayer.md "The contract"): N processes of the release runner on loopback (or a
     Windows/WSL pair), seat i playing pad column i+1 of --input, seat 0 hosting (--options, --session
     and --scene are the host's: the guests take them from the session's seal, R10; --seat-options
-    I:K=V,... is seat I's own command line; --seat-f10 I:TICK,... presses a seat's F10, R12). Each seat writes OUT/seat<i>/sync.csv and digest.csv (its
+    I:K=V,... is seat I's own command line; --seat-f10 I:TICK,... presses a seat's F10, R12; --slow I:MS@T makes seat I take MS longer over
+    each live tick from T, a device too slow for the game; --seat-env, --seat-exe: one seat's own
+    environment and runner, another build's). Each seat writes OUT/seat<i>/sync.csv and digest.csv (its
     final timeline) and its seat.json; the link simulator (RNET_SIM_*) runs on every seat's receive
     path. Prints {"ok", "seats": [...], "link", "transport"}."""
     import concurrent.futures
@@ -2066,6 +2079,16 @@ def cmd_netplay(a) -> dict:
     for so in a.seat_options or []:
         i, kv = so.split(":", 1)
         own[int(i)] = kv
+    seat_env: dict[int, dict[str, str]] = {i: {} for i in range(a.seats)}
+    for so in a.slow or []:
+        i, v = so.split(":", 1)
+        seat_env[int(i)]["XMEN2_NP_SLOW"] = v
+    for so in a.seat_env or []:
+        i, kv = so.split(":", 1)
+        k, v = kv.split("=", 1)
+        for n in (range(a.seats) if i == "*" else [int(i)]):
+            seat_env[n][k] = v
+    seat_exe = {int(so.split(":", 1)[0]): Path(so.split(":", 1)[1]).resolve() for so in a.seat_exe or []}
     link = parse_kv(a.link) if a.link else {}
     ports = free_udp_ports(a.seats)
     wsl_ip = gateway = None
@@ -2113,6 +2136,7 @@ def cmd_netplay(a) -> dict:
             env["RNET_SIM_SEED"] = str(int(link["seed"]) + i)
         if a.seat_f10:
             env["XMEN2_NP_F10"] = a.seat_f10
+        env.update(seat_env[i])
         if on_linux:
             p = lambda q: wsl_path(q)   # noqa: E731
             env["XMEN2_SYNC_CSV"] = p(d / "sync.csv")
@@ -2122,10 +2146,11 @@ def cmd_netplay(a) -> dict:
             return wsl_argv(sh), dict(os.environ), d
         run_dir = d / "runner"
         run_dir.mkdir()
-        copy_runner(src, run_dir)
+        own_src = seat_exe.get(i, src)
+        copy_runner(own_src, run_dir)
         env["XMEN2_SYNC_CSV"] = str(d / "sync.csv")
         args += ["--input-script", str(script), "--digest", str(d / "digest.csv"), "--netplay-json", str(d / "seat.json")]
-        return [str(run_dir / src.name), str(common.ROM), *args], {**os.environ, **env}, d
+        return [str(run_dir / own_src.name), str(common.ROM), *args], {**os.environ, **env}, d
 
     log(f"netplay: {a.seats} seats, {transport}, {frames} frames, link {a.link or 'clean'}")
     procs = []
@@ -2147,12 +2172,15 @@ def cmd_netplay(a) -> dict:
         j = {}
         if (d / "seat.json").is_file():
             j = json.loads((d / "seat.json").read_text())
+        text = (d / "runner.log").read_text(encoding="utf-8", errors="replace")
         seats.append({"seat": i, "os": "linux" if i in linux else platform.system().lower(), "exit": p.returncode,
                       "sync_csv": str(d / "sync.csv"), "digest_csv": str(d / "digest.csv"),
                       "options": j.get("options"), "rollbacks": j.get("rollbacks"), "max_rollback": j.get("max_rollback"),
                       "late_frames": j.get("late_frames"), "frames": j.get("frames"), "episodes": j.get("episodes"),
                       "replayed_ticks": j.get("replayed_ticks"), "log": str(d / "runner.log"),
-                      "cushion": cushion_holds((d / "runner.log").read_text(encoding="utf-8", errors="replace"))})
+                      "desyncs": j.get("desyncs"),
+                      **{k: j.get(k) for k in ("longest_wait_ms", "confirmed_rerun", "confirmed_guess", "confirmed_changed")},
+                      **rollback_counts(text), "cushion": cushion_holds(text)})
         if p.returncode == 0 and not a.keep_runner:
             shutil.rmtree(d / "runner", ignore_errors=True)
     return {"ok": all(s["exit"] == 0 for s in seats), "seats": seats, "frames": frames,
@@ -2392,6 +2420,9 @@ def main() -> int:
     p.add_argument("--options", default="", help="the host's options (sealed into the session)")
     p.add_argument("--seat-options", action="append", help="I:K=V,...: seat I's own command line")
     p.add_argument("--seat-f10", default="", help="I:TICK,...: seat I presses F10 before that live tick (R12)")
+    p.add_argument("--slow", action="append", metavar="I:MS[@TICK]", help="seat I takes MS longer over each live tick")
+    p.add_argument("--seat-env", action="append", metavar="I:K=V", help="seat I's own environment (I = *: every seat's)")
+    p.add_argument("--seat-exe", action="append", metavar="I:EXE", help="seat I runs another build")
     p.add_argument("--link", default="", help="latency=L,jitter=J,loss=P,seed=S (the link simulator)")
     p.add_argument("--transport", default="", choices=["", "lan", "hub", "ice"])
     p.add_argument("--linux-seats", default="", help="seats run in WSL (the Linux build)")

@@ -407,6 +407,9 @@ void main_np_write_rows(uint64_t upto)   /* the rows and digests of sync points 
     s_np_buffer = false;
 }
 
+/* the digest row of a session's tick as it stands ("" when none is kept) */
+std::string main_np_digest_row(uint64_t sync) { return sync < s_np_digests.size() ? s_np_digests[sync] : std::string(); }
+
 static uint64_t s_benchmark, s_quit_after;
 
 static void at_sync_work(uint64_t sync);

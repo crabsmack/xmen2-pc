@@ -64,6 +64,7 @@ void     main_np_pads(const uint16_t rows[4]);
 void     main_np_quiet(bool on);
 void     main_np_slip(double us);
 void     main_np_write_rows(uint64_t upto);
+std::string main_np_digest_row(uint64_t sync);
 
 #define NP_PAD_MASK 0x0FFFu
 #define NP_PERIOD_US 16688.9   /* NTSC: 262 lines of 3420 master clocks at 53.693175 MHz */
@@ -113,8 +114,31 @@ static uint64_t s_late, s_frames;
 static std::string s_seal;   /* the sealed configuration (the mod set's text) */
 static double s_replay_us, s_replay_us_max, s_save_us, s_saves;   /* what a replayed tick and a snapshot cost */
 static double now_us(void);
-
 static bool s_played;   /* a played session (netplay_run(0)): a person, maybe with no console, is told */
+/* what a harness's session is measured by (seat.json): the longest wait for a tick once the game runs, and
+   the driver's word that a tick is confirmed (final: the achievements read it then). Each tick's pads and digest
+   as it was confirmed are compared with those it ends the session with: confirmed_guess ticks end on other pads,
+   confirmed_changed in another state. (A confirmed tick may run again, confirmed_rerun, on a guess too; what
+   counts is what it had when it was confirmed.) */
+struct TickRun { uint16_t pads[4]; std::string digest; };
+static double s_wait_us_max;
+static uint32_t s_confirmed, s_confirmed_rerun;
+static std::vector<TickRun> s_runs, s_at_confirm;   /* by tick; the harness's sessions only */
+static void tick_ran(uint32_t tick)
+{
+    if (s_played) return;
+    if (s_runs.size() <= tick) s_runs.resize(tick + 1);
+    memcpy(s_runs[tick].pads, s_rows, sizeof s_rows);
+    s_runs[tick].digest = main_np_digest_row(tick + 1);   /* sync points count from 1 */
+}
+static void ticks_confirmed(uint32_t through)
+{
+    if (s_played || s_runs.empty()) return;
+    if (through >= s_runs.size()) through = (uint32_t)s_runs.size() - 1;
+    for (uint32_t t = (uint32_t)s_at_confirm.size(); t <= through; t++) s_at_confirm.push_back(s_runs[t]);
+    if (through > s_confirmed) s_confirmed = through;
+}
+static int s_slow_ms, s_slow_from;  /* XMEN2_NP_SLOW=MS[@TICK], the harness's: a device too slow for the game */
 
 /* a played session's failure, for a player (a message box: started from the launcher there is no
    console to read) */
@@ -357,6 +381,8 @@ static int h_run_tick(void *ctx, uint32_t tick)
     double t0 = now_us();
     machine_tick();
     double us = now_us() - t0;
+    if (tick && tick <= s_confirmed) s_confirmed_rerun++;
+    tick_ran(tick);
     s_replay_us += us;
     if (us > s_replay_us_max) s_replay_us_max = us;
     s_replay_ticks++;
@@ -592,14 +618,27 @@ static void write_json(void)
     if (N.json_path.empty()) return;
     FILE *f = fopen(N.json_path.c_str(), "w");
     if (!f) return;
+    uint32_t guess = 0, changed = 0;
+    for (size_t t = 0; t < s_at_confirm.size(); t++) {
+        const TickRun &a = s_at_confirm[t], &b = s_runs[t];
+        const bool other = memcmp(a.pads, b.pads, sizeof a.pads) != 0;
+        guess += other;
+        changed += a.digest != b.digest;
+        if (other)
+            fprintf(stderr, "[netplay] tick %u was confirmed on a guess (pads %03x %03x %03x %03x, final %03x %03x %03x "
+                    "%03x)\n", (unsigned)t, a.pads[0], a.pads[1], a.pads[2], a.pads[3], b.pads[0], b.pads[1], b.pads[2],
+                    b.pads[3]);
+    }
     fprintf(f, "{\"seat\": %d, \"options\": %s, \"rollbacks\": %u, \"max_rollback\": %u, \"replayed_ticks\": %u, "
                "\"late_frames\": %llu, \"frames\": %llu, \"episodes\": %u, \"desyncs\": %u, \"rtt_ms\": %u, "
+               "\"longest_wait_ms\": %.0f, \"confirmed_rerun\": %u, \"confirmed_guess\": %u, \"confirmed_changed\": %u, "
                "\"replay_tick_us\": %.0f, \"replay_tick_us_max\": %.0f, \"snapshot_save_us\": %.0f, "
                "\"transport\": \"%s\", \"seal\": \"%s\"}\n",
             N.seat, options_effective_json().c_str(), s_replays, s_max_replay, s_replay_ticks,
             (unsigned long long)s_late, (unsigned long long)s_frames,
             s_drv ? rnet_rb_driver_episode_count(s_drv) : 0, s_drv ? rnet_rb_driver_desync_count(s_drv) : 0,
             s_drv ? rnet_rb_driver_rtt_estimate_ms(s_drv) : 0,
+            s_wait_us_max / 1e3, s_confirmed_rerun, guess, changed,
             s_replay_ticks ? s_replay_us / s_replay_ticks : 0.0, s_replay_us_max, s_saves ? s_save_us / s_saves : 0.0,
             N.transport.c_str(), s_seal.c_str());
     fclose(f);
@@ -753,6 +792,8 @@ void netplay_run(uint64_t frames)
     static const bool dbg_late = getenv("XMEN2_NP_LATE") != nullptr;
     /* XMEN2_NP_F10=SEAT:TICK,... (testing R12 headless): that seat presses F10 before that live tick */
     const char *f10 = getenv("XMEN2_NP_F10");
+    /* XMEN2_NP_SLOW=MS[@TICK] (testing): every live tick from TICK on takes this seat MS longer */
+    if (const char *v = frames ? getenv("XMEN2_NP_SLOW") : nullptr) (void)sscanf(v, "%d@%d", &s_slow_ms, &s_slow_from);
     uint32_t d_waits = 0, d_replay0 = 0;
     double d_admit = 0, d_tick = 0;
     if (!frames) atexit(record_cut);   /* a played session ends at the window: --record-inputs keeps what is final */
@@ -772,6 +813,7 @@ void netplay_run(uint64_t frames)
         if (a == RNET_RB_ADMIT_LIVE) {
             double hold = held ? a0 - held : 0;
             held = 0;
+            if (prev && hold > s_wait_us_max && (!frames || rnet_rb_driver_sim_tick(s_drv) <= frames)) s_wait_us_max = hold;
             if (hold > 0 && next) {
                 if (paced_here) next += hold;
                 else main_np_slip(hold);
@@ -793,6 +835,9 @@ void netplay_run(uint64_t frames)
             }
             achievements_net_tick(rnet_rb_driver_sim_tick(s_drv), s_rows);   /* the live run of the tick */
             machine_tick();
+            tick_ran(rnet_rb_driver_sim_tick(s_drv));
+            if (s_slow_ms > 0 && rnet_rb_driver_sim_tick(s_drv) >= (uint32_t)s_slow_from)
+                std::this_thread::sleep_for(std::chrono::milliseconds(s_slow_ms));
             rnet_rb_driver_finish_frame(s_drv);
             uint64_t tick = rnet_rb_driver_sim_tick(s_drv);
             double t = now_us();
@@ -822,7 +867,11 @@ void netplay_run(uint64_t frames)
             if (!frames && now_us() - held > 2e6) held_screen(now_us() - held);
         }
         /* the ticks every seat has confirmed (their digests agreed): their frames to the conditions */
-        achievements_net_confirmed(rnet_rb_driver_confirmed_through(s_drv) + 1);
+        {
+            const uint32_t through = rnet_rb_driver_confirmed_through(s_drv);
+            ticks_confirmed(through);
+            achievements_net_confirmed(through + 1);
+        }
         check_peers(frames != 0, quiescing);
         if (!frames) continue;
         /* The end (the harness's sessions): the seat's rows through `frames` are final once it has run
