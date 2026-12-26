@@ -56,7 +56,10 @@ Static recompilation of **X-Men 2: Clone Wars** (Sega Genesis, USA/Europe, SHA-1
   a frame dump shows otherwise (`XMEN2_PRESENT_SHOTS=K-K`, `XMEN2_SHOTS`, `XMEN2_DUMP_DIR`); a meant
   one is accepted after the phase run, from xmen2disasm, with `uv run tools/phase.py
   accept-presentation --reason "..."` (what changed, what was looked at), and the file committed
-  with the change. Anything that edits the VDP's sprite table outside the port's VRAM writes calls
+  with the change. **Before accepting, and before a release that changes the picture**: `uv run tools/picturediff.py
+  OUT --old <the previous release's zip>` (NOTES "Two builds' pictures") names every frame that differs, by
+  run and screen, with dumps. Look at each screen it lists: only those the change meant to touch may be there. Its last
+  line goes in the `--reason`. Accepting takes the whole new reference, an unmeant difference included. Anything that edits the VDP's sprite table outside the port's VRAM writes calls
   `gvdp_sat_byte` too (the renderer reads y, size and link from that copy): counters
   `enhance.sat_cache_mismatch` stays 0 (NOTES "How the vertical-motion bug was missed").
 - One runner at a time (#24); kill a stuck one **by PID**, never by image name. (A phase-2

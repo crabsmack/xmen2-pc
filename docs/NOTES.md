@@ -1955,6 +1955,25 @@ non-whole scale: at 1920x1080 the 16:9 view is 4.8x, so 320 of the 400 columns g
 - **Not covered**: the wide game (`16:9-gameplay`) switched on late has no reference, as it plays differently from its
   first screen; the TAS's first new screen is at 9,218, so the cases play scenario-options-menu (1,203 and 3,058).
 
+### Two builds' pictures (2026-12-26)
+
+- **Why.** `docs/presentation_ref.json` says that a run's pictures changed and from which thousand rows. Once a change is
+  meant, `accept-presentation` takes the whole new reference: a second difference in the same run, one nobody meant,
+  would go in with it, and nothing compared two builds' pictures frame by frame.
+- **The tool**: `uv run tools/picturediff.py OUT --old <the previous release's zip>`. The old program and this checkout's play
+  the TAS and the 23 stage inputs (four players), in 16:9 and in 4:3, `high_fps` off, and every frame's picture is hashed.
+  It lists the frames that differ by run and screen, the box of the changed pixels and four dumps for each (old | new |
+  what changed), the dumps' hashes checked against the ones compared. Its last line goes in the `--reason`.
+- **Control**: `--control SCENE` (`XMEN2_PICTURE_FAULT`: 16 pixels of the wide margin off by one in each colour on that
+  screen, each such frame logged by the program): the frames that differ must be exactly the logged ones. Scene 2 over
+  the stage inputs in 16:9: exactly its 3,000 of 70,430 frames (3 min); with a program that plants nothing the control fails.
+- **Measured**: v1.11.0 against bf1c512 (and the control's code): 0 of 243,278 frames differ. v1.7.0 against it on
+  scene 1: 2,238 of 4,433 in each view, all on SentinelsD1 (among them players 3-4's place in the draw order, meant, 2026-12-22).
+  A program
+  against itself: 0 of 26,756. The two halves (TAS, stages) took 7 and 11 min side by side on a busy, memory-short machine, 7 jobs each.
+- **Not covered**: `high_fps`'s pictures in between (`tas-144hz`), 16:9-gameplay and other shapes unless given
+  (`--modes`), the played window (scaling, shaders). The TAS here stays on scene 0 (SiberiaB1).
+
 ## Phase 7: online play and four players
 
 Criteria, rulings (R1-R10) and the measurement contract: xmen2disasm `docs/phases/P7-multiplayer.md`
