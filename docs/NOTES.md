@@ -1935,6 +1935,26 @@ non-whole scale: at 1920x1080 the 16:9 view is 4.8x, so 320 of the 400 columns g
   frames on a lossy link, equal digests. launcher_check 15/15, the pad selftest, `options --json`.
   Not checked: a played session by eye, fullscreen at 1080p on a real 1080p display, the Steam Deck.
 
+### Options switched mid-run (2026-12-26)
+
+- **Why.** E4 and E5 give `high_fps` and `widescreen` on the command line, on from power-on. A player gets them from F9,
+  F10 or `auto`, and nothing compared those pictures: an option whose setup ran only at power-on would have passed
+  every check (F10 was pressed only online, digests compared; F9 never).
+- **The check**: `uv run tools/lateoptioncheck.py OUT` (~3 min on a shared machine), 6 cases. After each switch every
+  picture, the ones in between included, is that of a run that had the option all along: F10 to 16:9, 20:9 off and on
+  again, F9 to 144 Hz, off and on again, F9 and F10 in one run, and a played run (dummy video, `XMEN2_DISPLAY_TEST`) whose
+  `auto` picks both. The game's rows are equal throughout. An input script takes `F9` lines as it takes `F10`.
+- **Controls** (`XMEN2_LATE_FAULT=1`: the wide view's setup in `ws_frame_setup`, and the sprites' marks in present.cpp,
+  follow the option's value at power-on): 1,138 of 1,143 wide pictures differ after F10, and the pictures in between of
+  213 of 2,401 frames after F9. Each case also counts the frames that tell on from off (300 at least).
+- **It passes: no fault in what a player switches on**, but for one blemish. `g_SceneIdx` changes as the old screen
+  starts to fade out, so F10's change lands there and not on the new screen: for the 28 frames of the fade the old level is
+  shown in the new width with its HUD placed for the old one (20:9 to 4:3: the health bar is off the left edge). The
+  check leaves the fade out and says how many of its pictures differed. Not fixed: with `16:9-gameplay` the change is
+  part of the game, so moving it changes what recordings with an `F10` line replay.
+- **Not covered**: the wide game (`16:9-gameplay`) switched on late has no reference, as it plays differently from its
+  first screen; the TAS's first new screen is at 9,218, so the cases play scenario-options-menu (1,203 and 3,058).
+
 ## Phase 7: online play and four players
 
 Criteria, rulings (R1-R10) and the measurement contract: xmen2disasm `docs/phases/P7-multiplayer.md`

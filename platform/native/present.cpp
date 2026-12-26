@@ -97,10 +97,19 @@ static void push_mark(int t, uintptr_t owner, uintptr_t spr, int ax, int ay)
     s_marks[t].push_back({ owner, i == none_index(t) ? -1 : i, spr, ax, ay });
 }
 
+/* the sprites' owners and anchors are noted while high_fps is on. XMEN2_LATE_FAULT=1 (tools/lateoptioncheck.py's
+   control): only if it was on at power-on, so one turned on later moves no sprite */
+static bool marking(void)
+{
+    static const char *fault = getenv("XMEN2_LATE_FAULT");
+    static const bool off = fault && *fault == '1' && !g_opt.high_fps;
+    return g_opt.high_fps && !off;
+}
+
 extern "C" void plat_spr_owner(const void *owner)
 {
     players_spr_owner(owner, s16at(0xFFE21E));   /* phase 7: the mp counters' `drawn` */
-    if (!g_opt.high_fps) return;
+    if (!marking()) return;
     if (!s_ctx) s_last_owner = (uintptr_t)owner;
     push_mark(table_now(), (uintptr_t)owner, 0, 0, 0);
 }
@@ -109,7 +118,7 @@ extern "C" void plat_spr_owner(const void *owner)
    instance whose pieces it writes next and where it draws it: within its owner's slots. */
 extern "C" void plat_spr_anchor(const void *spr, long x, long y)
 {
-    if (!g_opt.high_fps) return;
+    if (!marking()) return;
     push_mark(table_now(), 0, (uintptr_t)spr, (int)x, (int)y);
 }
 
@@ -118,7 +127,7 @@ extern "C" void plat_spr_anchor(const void *spr, long x, long y)
 void present_p34_enter(int k)
 {
     s_ctx = k;
-    if (k && g_opt.high_fps) push_mark(k - 2, s_last_owner, 0, 0, 0);
+    if (k && marking()) push_mark(k - 2, s_last_owner, 0, 0, 0);
 }
 
 struct Tag { uintptr_t owner; int piece; uintptr_t spr; int ax, ay; };

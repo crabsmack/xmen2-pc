@@ -695,6 +695,10 @@ extern "C" void ws_frame_setup(void)
                     (unsigned long long)machine_frame_no());
         }
     }
+    /* XMEN2_LATE_FAULT=1 (tools/lateoptioncheck.py's control): the view's setup follows the option as it was at
+       power-on, so a view turned on later never gets it */
+    static const char *fault = getenv("XMEN2_LATE_FAULT");
+    static const int at_power_on = fault && *fault == '1' ? g_opt.widescreen : -1;
     if (!g_opt.widescreen) {
         if (s_renderer_wide) {   /* turned off: the renderer as it was */
             gvdp_set_ws_canvas(0);
@@ -710,6 +714,7 @@ extern "C" void ws_frame_setup(void)
     s_renderer_wide = 1;
     gvdp_set_ws_canvas(ws_canvas_width());
     gvdp_set_ws_bar_black(1);
+    if (at_power_on == 0) return;   /* the fault: the wide frame, nothing drawn in its margins */
     int m = view_margin();
     int shift = m && m8(0xFFC79E) ? shift_for(s16at(0xFFCD72), m, nullptr, nullptr) : 0;
     static const int cam_every = getenv("XMEN2_WS_CAM") ? atoi(getenv("XMEN2_WS_CAM")) : 0;   /* diagnosing */

@@ -557,6 +557,7 @@ extern "C" void plat_after_render(void)
 struct PadSpan { uint16_t pad[4]; uint64_t frames; };
 static std::vector<PadSpan> s_script;
 static std::vector<uint64_t> s_script_f10;   /* the frames a recording pressed F10 before (capture.cpp) */
+static std::vector<uint64_t> s_script_f9;    /* ... and F9 (tools/lateoptioncheck.py; the picture only, so no recording has it) */
 extern "C" uint16_t g_pad34[2];
 uint16_t g_pad34[2];
 
@@ -568,6 +569,7 @@ static void load_script(const char *path)
     uint16_t cur[4] = { 0, 0, 0, 0 };
     uint64_t at = 0;
     s_script_f10.clear();
+    s_script_f9.clear();
     while (fgets(line, sizeof line, f)) {
         char *s = line;
         while (*s == ' ' || *s == '\t') s++;
@@ -587,6 +589,10 @@ static void load_script(const char *path)
         }
         if (!strcmp(op, "F10") && k == 1) {
             s_script_f10.push_back(at + 1);
+            continue;
+        }
+        if (!strcmp(op, "F9") && k == 1) {
+            s_script_f9.push_back(at + 1);
             continue;
         }
         fprintf(stderr, "[native] input script %s: unsupported line: %s", path, line);
@@ -646,6 +652,7 @@ extern "C" void plat_frame_begin(uint64_t frame)
         const uint64_t at = by_step ? ++step : frame;
         script_pads(at, pad);
         if (std::find(s_script_f10.begin(), s_script_f10.end(), at) != s_script_f10.end()) options_toggle_widescreen();
+        if (std::find(s_script_f9.begin(), s_script_f9.end(), at) != s_script_f9.end()) options_toggle_high_fps();
     }
     if (s_flip && frame >= s_flip && frame < s_flip + 8) pad[0] ^= GPAD_C;   /* --flip: the latency probe */
     capture_record_pads(frame, pad);   /* --record-inputs */
