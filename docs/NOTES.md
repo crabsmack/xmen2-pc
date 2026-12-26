@@ -3978,6 +3978,15 @@ login, nothing matched; the User-Agent named as close to the repository as possi
   seats, and one seat's 8004 at 4,531, not 4,533: the old rule's hit count is off too. The first run
   of the check failed on the tick-0 trap above (4,559 of 4,560 frames read). A plain two-seat lan session
   (the same link, not signed in) ended with equal digests.
+- **The byte-order control is seen to fire, and the frame has an anchor (2026-12-26).** Two gaps in the check: 8003
+  (the wrong layout) was only ever required not to unlock, so nothing showed it would if the layout were wrong; and
+  4,529 came from the client under test, so a layout misread the same way in both would have agreed with itself.
+  Now `XMEN2_RA_LAYOUT_PLANT=1` (achievements.cpp reads the 68000's own order, A, not A^1) is run by achievecheck:
+  of 8001-8004 exactly 8003 unlocks, at 4,529, and the three layout checks fail on that run. And a run with no
+  achievements at all dumps the exporter's RAM image (`XMEN2_SYNC_DUMP=4528,4529`): $FFC5A8 is 00 00 at sync 4,528
+  and 00 05 at 4,529, sync N being runner frame N (the sync rows). Now 29 checks, all passing, ~2 min. The whole
+  tool with the plant set (its headless runs) fails: 8001 and 8002 missing, 8003 unlocked, 8004 never. The plant is
+  a test switch only: unlike the online ones it isn't tied to `XMEN2_RA_FAKE`, so never set it in a signed-in run.
 
 ## The Linux package's glibc floor (2026-12-07)
 

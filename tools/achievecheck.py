@@ -4,8 +4,8 @@
 The runner signs in from xmen2.ini's [achievements] and loads a set from XMEN2_RA_FAKE=DIR (DIR/<r>.json
 answers each request, DIR/requests.log lists them), then plays the TAS's first frames. The set's
 conditions are on g_TextWinTop ($FFC5A8, a word): 0 until sync 4,528, 5 from sync 4,529 (the first text
-window; export.cpp's self-test comment), so with RetroAchievements' Mega Drive layout (the 68000's byte A
-at A^1, as Genesis Plus GX keeps work RAM):
+window), so with RetroAchievements' Mega Drive layout (the 68000's byte A at A^1, as Genesis Plus GX keeps
+work RAM):
 
   8001  0xHc5a8=5      the word's low byte, 8 bits        unlocks at runner frame 4,529
   8002  0xc5a8=5       the word, 16 bits                   unlocks at runner frame 4,529
@@ -18,6 +18,12 @@ at A^1, as Genesis Plus GX keeps work RAM):
   101000001            RetroAchievements' "Warning: Unknown Emulator" entry, as real sets carry it (1=1.300.):
                        rc_client raises its trigger event but never awards it; the runner logs `set warning`
                        and never announces or counts it
+
+Frame 4,529 comes from outside the client: a run that isn't signed in dumps the exporter's RAM image (the sync
+rows' own, XMEN2_SYNC_DUMP), where $FFC5A8 must be 00 05 at sync 4,529 and 00 00 one sync before, sync N being
+runner frame N. The byte-order control is planted too: XMEN2_RA_LAYOUT_PLANT=1 reads the 68000's own order, and
+then exactly 8003 of the four must unlock, at 4,529, so the layout's own checks fail on that run. (Set for the
+whole tool, the plant makes it fail.)
 
 Cases: plain; the quick-save run (save, then load a few hundred frames later: 8004's frame is the plain
 run's, and 8001/8002 unlock once); its negative control (XMEN2_RA_SKIP_RESTORE=1: the progress is not put
@@ -55,6 +61,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -63,8 +70,10 @@ import harness  # noqa: E402
 import xmen2check  # noqa: E402
 
 TOKEN = "TestToken0123456789"
-# The word is 5 for 5 to 9 frames from 4,529 (a probe: 5 hits unlock at 4,533, 10 not before 5,200), so
-# the save and load fall inside that stretch:
+TEXT_WIN_TOP = 0xC5A8   # g_TextWinTop's offset in work RAM ($FFC5A8)
+FRAME = 4529        # the first frame it is 5: read from the exporter's RAM image (ram_words), not from the client
+# The word is 5 for 5 to 9 frames from there (5 hits unlock at 4,533, 10 not before 5,200), so the save and
+# load fall inside that stretch:
 HITS = 5            # 8004's hit count: plain, it unlocks at 4,533
 SAVE_STEP = 4530    # the quick save, 2 hits in (after frame 4,530's conditions)
 LOAD_STEP = 4532    # ... loaded at 4 hits: put back, 8004 unlocks at 4,533 again; not put back, at 4,531
@@ -179,6 +188,43 @@ def run(out: Path, script: Path, frames: int, env_extra: dict[str, str], badge: 
             else counters.get("achievements")}
 
 
+def ram_words(out: Path, script: Path, syncs: list[int]) -> dict:
+    """g_TextWinTop's two bytes, in the 68000's order, at these sync points of a run with no achievements at all:
+    the exporter's RAM image (XMEN2_SYNC_DUMP). frames: each one's runner frame, from the sync rows."""
+    if out.exists():
+        shutil.rmtree(out)
+    run_dir = out / "runner"
+    run_dir.mkdir(parents=True)
+    src = xmen2check.exe_path(xmen2check.NATIVE_EXE)
+    xmen2check.copy_runner(src, run_dir)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("XMEN2_RA_")}
+    env.update({"SDL_AUDIODRIVER": "dummy", "GENESIS_NO_LAUNCHER": "1", "XMEN2_NO_MESSAGEBOX": "1",
+                "XMEN2_SYNC_DUMP": ",".join(map(str, syncs)), "XMEN2_DUMP_DIR": str(out),
+                "XMEN2_SYNC_CSV": str(out / "sync.csv")})
+    p = subprocess.run([str(run_dir / src.name), str(common.ROM), "--benchmark", str(max(syncs) + 1),
+                        "--input-script", str(script)], capture_output=True, text=True, errors="replace", env=env,
+                       timeout=1800)
+    (out / "runner.log").write_text(p.stderr, encoding="utf-8")
+    words, frames = {}, {}
+    for s in syncs:
+        f = out / f"s{s:06d}.ram"
+        if f.is_file():
+            words[s] = f.read_bytes()[TEXT_WIN_TOP:TEXT_WIN_TOP + 2].hex(" ")
+    if (out / "sync.csv").is_file():
+        for line in (out / "sync.csv").read_text(encoding="utf-8").splitlines()[1:]:
+            c = line.split(",")
+            if int(c[0]) in syncs:
+                frames[int(c[0])] = int(c[1])
+    return {"exit": p.returncode, "words": words, "frames": frames, "client": "[achievements]" in p.stderr}
+
+
+def layout_checks(unlocks: dict[int, list[int]]) -> dict[str, bool]:
+    """What says the conditions read RetroAchievements' layout: true of the plain run, and false of the planted one."""
+    return {f"8001 (low byte) at {FRAME}": unlocks.get(8001) == [FRAME],
+            f"8002 (word) at {FRAME}": unlocks.get(8002) == [FRAME],
+            "8003 (high byte) never": 8003 not in unlocks}
+
+
 def launcher_sign_in(out: Path) -> dict:
     """The launcher's Achievements page: ra_signin through the test server, then the file it wrote."""
     d = out / "launcher"
@@ -288,7 +334,13 @@ def main() -> int:
     # the online sessions are paced at the console's rate: they run alongside the headless runs below
     sessions = [] if a.no_online else [online_start(out, script, live=False), online_start(out, script, live=True)]
     hk = f"{SAVE_STEP}:save,{LOAD_STEP}:load"
+    # the frame's anchor and the byte-order plant run beside the plain run (short, a core each)
+    pool = ThreadPoolExecutor(2)
+    anchor_run = pool.submit(ram_words, out / "anchor", script, [FRAME - 1, FRAME])
+    planted_run = pool.submit(run, out / "layout-plant", script, a.frames, {"XMEN2_RA_LAYOUT_PLANT": "1"})
     plain = run(out / "plain", script, a.frames, {})
+    anchor, planted = anchor_run.result(), planted_run.result()
+    pool.shutdown()
     saved = run(out / "saveload", script, a.frames + (LOAD_STEP - SAVE_STEP), {"XMEN2_HOTKEYS": hk})
     control = run(out / "saveload-norestore", script, a.frames + (LOAD_STEP - SAVE_STEP),
                   {"XMEN2_HOTKEYS": hk, "XMEN2_RA_SKIP_RESTORE": "1"})
@@ -298,7 +350,7 @@ def main() -> int:
     rw_control = run(out / "rewind-norestore", script, a.frames, {"XMEN2_HOTKEYS": rw, "XMEN2_RA_SKIP_RESTORE": "1"})
     # the badge in the unlock's notice, drawn into the capture (XMEN2_CAPTURE_NOTICES), and its control without one
     first = lambda r, i: (r["unlocks"].get(i) or [None])[0]   # noqa: E731
-    bframes = (first(plain, 8001) or 4529) + BADGE_TAIL
+    bframes = (first(plain, 8001) or FRAME) + BADGE_TAIL
     badged = run(out / "badge", script, bframes, {"XMEN2_CAPTURE_NOTICES": "1",
                                                   "XMEN2_CAPTURE": str(out / "badge.mkv")}, badge=True)
     badge_none = run(out / "badge-none", script, bframes, {"XMEN2_CAPTURE_NOTICES": "1",
@@ -311,10 +363,15 @@ def main() -> int:
 
     n_unlocks = sum(len(v) for v in plain["unlocks"].values())
     checks = {
-        "8001 (low byte) at 4529": first(plain, 8001) == 4529,
-        "8002 (word) at 4529": first(plain, 8002) == 4529,
-        "8003 (high byte) never": 8003 not in plain["unlocks"],
-        f"8004 ({HITS} frames) at {4529 + HITS - 1}": first(plain, 8004) == 4529 + HITS - 1,
+        f"frame {FRAME} without the client: $FFC5A8 in the exporter's RAM is {anchor['words'].get(FRAME)} there, "
+        f"{anchor['words'].get(FRAME - 1)} one sync before":
+            anchor["exit"] == 0 and not anchor["client"] and anchor["words"] == {FRAME - 1: "00 00", FRAME: "00 05"}
+            and anchor["frames"] == {FRAME - 1: FRAME - 1, FRAME: FRAME},
+        **layout_checks(plain["unlocks"]),
+        f"byte-order plant: of 8001-8004 exactly 8003 unlocks, at {FRAME}, and the layout's checks fail on it":
+            planted["exit"] == 0 and {i: f for i, f in planted["unlocks"].items() if 8001 <= i <= 8004} == {8003: [FRAME]}
+            and not any(layout_checks(planted["unlocks"]).values()),
+        f"8004 ({HITS} frames) at {FRAME + HITS - 1}": first(plain, 8004) == FRAME + HITS - 1,
         "save/load: 8004 at the plain run's frame": first(saved, 8004) == first(plain, 8004),
         "save/load: 8001 once": len(saved["unlocks"].get(8001, [])) == 1,
         "control (no restore): 8004 elsewhere": first(control, 8004) not in (None, first(plain, 8004)),
@@ -361,8 +418,9 @@ def main() -> int:
             f"({[m.get('hashed') for m in sm]}, hash {[m.get('hash') for m in sm]})":
                 len(sm) == 2 and sm[0].get("hashed") == sm[1].get("hashed") == ONLINE_FRAMES
                 and sm[0].get("hash") == sm[1].get("hash"),
-            "online: 8001/8002 at 4529, 8004 at 4533 on both seats (confirmed frames, the plain run's frames)":
-                len(st) == 2 and all(got(s, 8001) == first(plain, 8001) == 4529 and got(s, 8002) == 4529
+            f"online: 8001/8002 at {FRAME}, 8004 at {FRAME + HITS - 1} on both seats (confirmed frames, the plain "
+            "run's frames)":
+                len(st) == 2 and all(got(s, 8001) == first(plain, 8001) == FRAME and got(s, 8002) == FRAME
                                      and got(s, 8004) == first(plain, 8004) for s in st),
             "online: the plant (true only on a mispredicted frame) never unlocks": len(st) == 2 and not plant_on(st),
             f"online control (the old rule, each frame as shown): the plant unlocks ({plant_on(lv)}), "
@@ -370,7 +428,7 @@ def main() -> int:
                 on_live["ok"] and bool(plant_on(lv)) and all((s["rollbacks"] or 0) > 0 for s in lv),
         })
     ok = all(checks.values())
-    res = {"ok": ok, "checks": checks, "plain": plain, "saveload": saved, "control": control, "rewind": rewound,
+    res = {"ok": ok, "checks": checks, "anchor": anchor, "plain": plain, "layout_plant": planted, "saveload": saved, "control": control, "rewind": rewound,
            "rewind_control": rw_control, "badge": badged, "badge_none": badge_none, "badge_px": [mag, mag_none],
            "launcher": launcher, "online": on, "online_live": on_live}
     (out / "result.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
@@ -380,7 +438,7 @@ def main() -> int:
         for k, v in checks.items():
             print(f"{'ok  ' if v else 'FAIL'} {k}")
         print(f"user agent: {plain['user_agent']}")
-        print(f"unlocks: plain {plain['unlocks']}, save/load {saved['unlocks']}, control {control['unlocks']}, "
+        print(f"unlocks: plain {plain['unlocks']}, byte-order plant {planted['unlocks']}, save/load {saved['unlocks']}, control {control['unlocks']}, "
               f"rewind {rewound['unlocks']}, its control {rw_control['unlocks']}")
         if on:
             print(f"online: unlocks {[s['unlocks'] for s in on['seats']]}, control {[s['unlocks'] for s in on_live['seats']]}; "
