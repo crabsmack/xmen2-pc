@@ -3681,6 +3681,34 @@ fallback folder. `platform/native/screenshot.cpp`.
   the fallback folder, a press in the last frame before quitting, one seat of two online. Each PNG is decoded and its hash compared with that frame's.
   On v1.10.0's build every case with a press fails, and the run without one has this build's rows.
 
+## Report a problem (2026-12-26)
+
+The launcher's button in the Play page's last row, Windows and Linux (`platform/native/problem_report.cpp`; Android
+keeps "Share the log..."). The user, 2026-12-25: one button that does both, saving the logs and opening the issue.
+- **A click** saves `xmen2-report-<local time>.zip` beside the program (else in the app-data folder), shows it selected
+  in its folder, and opens a new issue on the public repo with the version, the system and the questions in it. The page
+  then says to drag the zip in, that issues are public, what was taken out and where the zip is, whether or not a folder
+  or a browser opened. The game sends nothing.
+- **In the zip:** README.txt (what is there, what was taken out), this run's log and the run before's, the newest 3 crash
+  reports with their inputs, xmen2.ini. Of a text over 3 MB its start and end (GitHub takes 25 MB). Never recordings,
+  screenshots or the ROM.
+- **Taken out of every text:** a path's folders (the file's name stays), the user's and the computer's names, IPv4, IPv6
+  and hardware addresses (the same one keeps its number; loopback stays), join codes, the RetroAchievements user and
+  token; of xmen2.ini's `[netplay]` also the host's name and the shared folder. A path has no sure end in a log line, so
+  it runs to the last slash before a quote, a colon, the next option, ...: too much goes rather than too little. Not
+  taken out: a file's own name, and a person's name that isn't the account's. inputs.input's PADS and WAIT lines are
+  never touched: it still replays.
+- **Headless** (`XMEN2_LAUNCHER_TEST`, or `XMEN2_NO_MESSAGEBOX`) the folder, the zip and the address are printed, never
+  opened.
+- **`uv run tools/problemreport_check.py`** (~15 s; on Linux `python3 ... --exe EXE`), 7 cases of the launcher in planted
+  folders: the zip beside the program, in the app-data folder, with the launcher's own log, with no log yet, of a 9 MB
+  log, with nowhere to write, and the control. Each holds exactly the expected files, and none of the 17 kinds of planted
+  name, folder, address, code or sign-in is in any of them; with nothing taken out (`XMEN2_REPORT_NOREDACT=1`, headless
+  only) the same judge finds them all. It leaves pictures of the page before and after the press (`opens.bmp`, `page.bmp`).
+- **The page is taller than the window:** its last row, "Change controls..." and this button, is below what shows when the
+  launcher opens; a scroll brings it up, and a press scrolls to its answer.
+- **Not checked:** the folder and the browser really opening (no check opens one), on Windows or Linux.
+
 ## Measured capacity (2026-12-22)
 
 How much runs at once came from fixed numbers: the threads less two, 24, 20, 8, and "3 GB free". Now

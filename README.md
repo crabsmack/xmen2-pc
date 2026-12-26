@@ -347,13 +347,18 @@ and plays every player's part in full, where the game thins each part with two p
 
 ### Reporting a problem
 
-Started with a double-click, the game writes its log to `xmen2.log` beside the program (the run
-before's goes to `xmen2.prev.log`, so after a crash it is that one). If that folder can't be
-written, the log goes to `%LOCALAPPDATA%\xmen2-pc` (Linux: `~/.local/state/xmen2-pc`). From a terminal, or from
-RecompLauncher, the log is the program's output as before. Attach it to an
+Press **Report a problem** at the bottom of the launcher's Play page (Windows and Linux). It saves the logs, the
+last three crash reports and your settings as `xmen2-report-<time>.zip`, shows you the file and opens a new issue
+here, where you drag it in. Folder names, your user and computer names, network addresses, join codes and your
+RetroAchievements sign-in are taken out first; the game itself sends nothing.
+
+The files, if you would rather send them yourself: started with a double-click, the game writes its log to
+`xmen2.log` beside the program (the run before's goes to `xmen2.prev.log`, so after a crash it is that one). If
+that folder can't be written, the log goes to `%LOCALAPPDATA%\xmen2-pc` (Linux: `~/.local/state/xmen2-pc`). From a
+terminal, or from RecompLauncher, the log is the program's output as before. Attach it to an
 [issue](https://github.com/crabsmack/xmen2-pc/issues): it says which build, the PC's system,
 graphics card and displays, the options, and what happened when (screens, frames that came late,
-sound underruns), and nothing personal (no names or paths).
+sound underruns). It has no names, and the only path in it is that of a shader preset you chose.
 
 If the game crashes, it also leaves a folder in `crash-reports` beside the program (or in that other folder),
 named by the time: `report.txt` says what stopped, and `inputs.input` holds the session's controller inputs, so

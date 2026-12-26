@@ -226,6 +226,9 @@ online; not an option. Headless runs record nothing unless `XMEN2_HOTKEYS=STEP:A
 `uv run tools/rewindsound.py` (~35 s) checks `[rewind] sound = reversed` sample for sample on the WAV tap.
 Screenshots (`platform/native/screenshot.cpp`, NOTES "Screenshots"): F12, played runs only, the game's own frame as a PNG in
 `screenshots/` beside the program; not an option. `uv run tools/screenshotcheck.py OUT` (~40 s) checks it.
+Report a problem (`platform/native/problem_report.cpp`, NOTES "Report a problem"): the launcher's button, a zip of the logs with
+personal details taken out and a new issue on the public repo; never sends anything. A new xmen2.ini key or log line that says who
+or where a player is goes into its redaction and into `uv run tools/problemreport_check.py` (~15 s; opens nothing).
 Playtest recordings (`capture.cpp`; NOTES "Playtest recordings"): a dev build, or a package made with
 `package --playtest`, records every played run's inputs to `recordings/` beside the program, with a digest row a
 second; a release package doesn't (`XMEN2_RECORD=0/1` decides). `uv run tools/capture.py check TAKE` replays one

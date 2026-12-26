@@ -2,3 +2,5 @@
 # stb_truetype's contributor list (vendored with Dear ImGui, platform/native/external/imgui/imstb_truetype.h):
 # an upstream contributor, not anyone connected with this repo.
 ^//\s+Rob Loach\s+Cort Stratton$
+# tools/problemreport_check.py plants an invented person's home folder, which the report must take out.
+^\[native\] \{'a share, ' .*file:///home/marrowby/Quillfeather/a\.md'\}$

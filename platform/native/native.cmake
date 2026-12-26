@@ -51,6 +51,7 @@ target_sources(XMen2Native PRIVATE
     "${CMAKE_SOURCE_DIR}/platform/native/diag.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/crash_report.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/screenshot.cpp"
+    "${CMAKE_SOURCE_DIR}/platform/native/problem_report.cpp"
     # the sound machines' chips: the engine's YM2612 and SN76489 wrappers, each machine's compiled
     # through its own file. Never the engine's files themselves: MSBuild would then credit everything
     # a copy reads after including one to that source, and an engine change rebuilt no copy.

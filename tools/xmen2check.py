@@ -1684,13 +1684,19 @@ Recording: --record-inputs FILE writes every frame's pads when you quit (Esc), o
 shared game, the same file on every seat). It is small, it holds no picture or sound, and the game
 can replay it exactly, so a session can be turned into video afterwards.
 
-Reporting a problem: started from this folder (a double-click), the game writes its log to
-xmen2.log here, and the run before's to xmen2.prev.log (in {userdir} when this folder
-can't be written). Attach the one of the run that went wrong
+Reporting a problem: press "Report a problem" at the bottom of the launcher's Play page. It saves
+the logs, the last three crash reports and your settings as one zip in this folder (or in
+{userdir}), shows you the file and opens a new issue on GitHub: drag the zip in and
+say what happened. Folder names, your user and computer names, network addresses, join codes and
+your RetroAchievements sign-in are taken out first. The program itself sends nothing.
+
+If you would rather send the files yourself: started from this folder (a double-click), the game
+writes its log to xmen2.log here, and the run before's to xmen2.prev.log (in {userdir}
+when this folder can't be written). Attach the one of the run that went wrong
 (after a crash, xmen2.prev.log once the game is started again) to a report at
 https://github.com/crabsmack/xmen2-pc/issues. It says which build, the PC's system, graphics card
-and displays, the options, and what happened when (screens, slow frames, sound), and nothing
-personal: no names or paths.
+and displays, the options, and what happened when (screens, slow frames, sound). It has no names,
+and the only path in it is that of a shader preset you chose.
 After a crash there is also a folder in crash-reports here (or in {userdir}), named by the time:
 report.txt says what stopped, inputs.input holds the session's controller inputs, so the crash can
 be replayed exactly. Zip that folder and attach it too. It is written only when the game stops by
