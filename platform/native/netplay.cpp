@@ -845,6 +845,9 @@ void netplay_run(uint64_t frames)
             if (!next) next = t;
             next += NP_PERIOD_US;
             if (t > next + 4 * NP_PERIOD_US) next = t;   /* a long stall moves the clock */
+            /* the harness's sessions: when each live tick was shown, among the library's own lines, so a wait
+               after a correction is measured by the ticks lost in it (xmen2check.py cushion_holds) */
+            if (frames) fprintf(stderr, "[netplay] tick %llu at %.1f ms\n", (unsigned long long)tick, t / 1000);
             if (!frames || tick <= frames) {
                 s_frames++;
                 if (prev && t > prev + 2 * NP_PERIOD_US) {

@@ -2026,17 +2026,52 @@ def parse_kv(text: str) -> dict[str, str]:
 
 
 CUSHION_HOLD_MAX_MS = 3000
+WAIT_LOST_MAX = 0.01      # a wait over CUSHION_HOLD_MAX_MS that lost more of its ticks than this was slow
+TICK_MS = 16.6889         # netplay.cpp NP_PERIOD_US
+_WAIT_LINE = re.compile(r"\[netplay\] tick (?P<tick>\d+) at (?P<ms>[\d.]+) ms|RB (?P<commit>committed) epoch="
+                        r"|rbe: runway sim=(?P<sim>\d+)|rbe: cushion rebuilt (?:(?P<full>FULL)|ACH\b.*?\bheld=(?P<held>\d+)ms)")
+
+
+def wait_lost(held: int, before: list[re.Match], after: re.Match | None) -> float | None:
+    """The share of its ticks a wait of `held` ms lost, None when the log doesn't show it: from the log's lines in
+    the wait, and the first live tick after it. A log from before the tick lines has only the library's own, one a
+    second (good to about 2%)."""
+    if after:
+        at = [(int(m["tick"]), float(m["ms"])) for m in [*before, after] if m["tick"]]
+        head = max(0.0, (at[0][1] - (at[-1][1] - held)) / TICK_MS - 1)     # the wait's start to its first tick
+        return max(0.0, head + (at[-1][1] - at[0][1]) / TICK_MS - (at[-1][0] - at[0][0])) * TICK_MS / held
+    sims = [int(m["sim"]) for m in before if m["sim"]]
+    if len(sims) < 2 or len(sims) < held // 1017:      # too few lines for its length: it stood still
+        return None
+    return max(0.0, 1 - (sims[-1] - sims[0]) / (len(sims) - 1) * TICK_MS / 1000)
 
 
 def cushion_holds(text: str) -> dict:
     """A seat's log: recomp-net's cushion rebuilds after corrections. Until the remote's inputs lead by
-    enough again a seat predicts nothing and runs at the pace they arrive, which a player sees as a
-    stutter: `full` came back at once, `held` after a wait (the waits' median and longest in ms, and how
-    many passed CUSHION_HOLD_MAX_MS). NOTES "The cushion after a correction"."""
-    held = sorted(int(x) for x in re.findall(r"rbe: cushion rebuilt ACH\b.*?\bheld=(\d+)ms", text))
-    return {"full": len(re.findall(r"rbe: cushion rebuilt FULL\b", text)), "held": len(held),
-            "median_ms": held[len(held) // 2] if held else 0, "max_ms": held[-1] if held else 0,
-            "over": sum(h > CUSHION_HOLD_MAX_MS for h in held)}
+    enough again a seat predicts nothing and runs at the pace they arrive: `full` came back at once, `held`
+    after a wait (the waits' median and longest in ms). `over`: how many passed CUSHION_HOLD_MAX_MS, each in
+    `long` as {"ms", "lost" (the share of its ticks lost, None: not shown), "slow" (lost over WAIT_LOST_MAX, or
+    not shown)}. A player feels a slow one, and phase 7 fails it. NOTES "The cushion after a correction"."""
+    lines = list(_WAIT_LINE.finditer(text))
+    held, full, long = [], 0, []
+    start = None                                       # the wait's first line after its (first) correction
+    for i, m in enumerate(lines):
+        if m["commit"]:
+            start = i + 1 if start is None else start
+        elif m["full"]:
+            full, start = full + 1, None
+        elif m["held"]:
+            ms = int(m["held"])
+            held.append(ms)
+            if ms > CUSHION_HOLD_MAX_MS:
+                lost = None if start is None else \
+                    wait_lost(ms, lines[start:i], next((x for x in lines[i:] if x["tick"]), None))
+                long.append({"ms": ms, "lost": None if lost is None else round(lost, 4),
+                             "slow": lost is None or lost > WAIT_LOST_MAX})
+            start = None
+    s = sorted(held)
+    return {"full": full, "held": len(s), "median_ms": s[len(s) // 2] if s else 0, "max_ms": s[-1] if s else 0,
+            "over": len(long), "long": long}
 
 
 ROLLBACK_LINES = {   # the rollback driver's own words in a seat's log

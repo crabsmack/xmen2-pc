@@ -2282,11 +2282,16 @@ Criteria, rulings (R1-R10) and the measurement contract: xmen2disasm `docs/phase
     scheduler's wait before it predicts (20-50 ms a frame), which is a setting of its own
     (RBE_RB_INVENT_GRACE_MS; 0 was worse in an earlier test, above). Not looked into further.
   - `xmen2check.py netplay` reports each seat's `cushion` (`full`, `held`, `median_ms`, `max_ms`, `over`
-    = holds over 3 s). Phase 7's M3 and M5 name the longest (since 2026-12-26) and fail on none.
+    = holds over 3 s, and each of those in `long`: `ms`, `lost`, `slow`). Phase 7's M3 and M5 name the longest.
+  - **What fails a session** (the user's choice, 2026-12-26): a hold over 3 s in which the game ran slow, more than 1%
+    of its ticks lost (`lost`; not shown = slow). One at full speed is reported, with its seat and length. A harness
+    seat logs each live tick for it (`[netplay] tick N at T ms`, among the library's lines): the time from the
+    correction's commit to the first tick after the hold, less the ticks shown in it. The library's own once-a-second
+    `rbe: runway sim=` lines are off by up to 1.7% (59 ticks in 1,000 ms and 60 in 1,016 look alike), so they judge
+    only a log from before the tick lines. A hold still open when the game ends logs nothing and isn't seen.
   - **The new library still holds past 3 s, at full speed** (2026-12-25's phase run): of 22 sessions one, m5-sentinels
     seat 2, 5,984 ms. The seat ran 59-69 ticks a second through it, 2 late frames of 4,436: its lead sat at 0, the
-    achievable one was 1. So a bound on the length alone fails a session nobody could tell from a perfect one. That
-    bound is built on xmen2disasm's branch `cushion-hold-bound`, not on main.
+    achievable one was 1. So a bound on the length alone fails a session nobody could tell from a perfect one.
   - NP_VERSION 7: the library's episodes and repairs changed, so older versions are refused.
   - rbengine stays at 2a03e73 (upstream has moved; nothing here needs it).
 - **A seat far too slow, and a seat that stopped correcting** (2026-12-25; recomp-net fork, branch
