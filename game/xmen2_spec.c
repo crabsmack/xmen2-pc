@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include "xmen2_functions.h"   /* xmen2_game_functions[]: tools/sync_disasm.py */
+#include "runtime/crc32_fast.h"
 #include "runtime/xmen2_image.h"   /* the state a sync row is computed from; XMen2Native's export */
 #include "runtime/state_place.h"   /* state files: the process layout */
 
@@ -41,26 +42,9 @@ static void xmen2_call_hblank(void)      { recomp_call_addr(XMEN2_HINT); }
 
 /* ---- per-frame state CRCs ---------------------------------------------- */
 
-static uint32_t s_crc_table[256];
-
-static void crc_init(void)
-{
-    for (uint32_t i = 0; i < 256; i++) {
-        uint32_t c = i;
-        for (int k = 0; k < 8; k++) c = (c & 1u) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-        s_crc_table[i] = c;
-    }
-}
-
-static uint32_t crc32_update(uint32_t c, const uint8_t *p, size_t n)
-{
-    while (n--) c = s_crc_table[(c ^ *p++) & 0xFFu] ^ (c >> 8);
-    return c;
-}
-
 static uint32_t crc32_bytes(const uint8_t *p, size_t n)
 {
-    return crc32_update(0xFFFFFFFFu, p, n) ^ 0xFFFFFFFFu;
+    return crc32_fast_update(0xFFFFFFFFu, p, n) ^ 0xFFFFFFFFu;
 }
 
 /* n words (at most 64), each & mask, big-endian: the reference's CRAM / VSRAM format
@@ -122,13 +106,13 @@ static uint32_t ram_crc_masked(const uint8_t *ram)
     uint32_t lo = s_stack_low & 0xFFFFu, hi = XMEN2_STACK_TOP & 0xFFFFu;
     if ((s_stack_low & 0xFF0000u) != 0xFF0000u || hi < lo)
         hi = lo;                                     /* stack_low not measured: mask nothing */
-    uint32_t c = crc32_update(0xFFFFFFFFu, ram, lo);
+    uint32_t c = crc32_fast_update(0xFFFFFFFFu, ram, lo);
     for (uint32_t n = hi - lo; n; ) {
         uint32_t k = n > sizeof zeros ? (uint32_t)sizeof zeros : n;
-        c = crc32_update(c, zeros, k);
+        c = crc32_fast_update(c, zeros, k);
         n -= k;
     }
-    c = crc32_update(c, ram + hi, 0x10000u - hi);
+    c = crc32_fast_update(c, ram + hi, 0x10000u - hi);
     return c ^ 0xFFFFFFFFu;
 }
 
@@ -235,7 +219,6 @@ static void xmen2_sync_init(void)
 /* Before the game's first instruction (call_entry_point, on the game fiber). */
 static void xmen2_start(void)
 {
-    crc_init();
     atexit(xmen2_report_counters);
     xmen2_sync_init();
 }
@@ -245,7 +228,6 @@ static void xmen2_trace_init(void)
 {
     const char *path = getenv("XMEN2_TRACE_CSV");
     if (!path || !path[0]) return;
-    crc_init();
     s_trace = fopen(path, "w");
     if (!s_trace) {
         fprintf(stderr, "[xmen2] cannot open XMEN2_TRACE_CSV %s\n", path);

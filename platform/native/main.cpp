@@ -55,6 +55,7 @@
 #include "room.h"
 #include "sample_retime.h"
 #include "state.h"
+#include "crc32_fast.h"
 #include "xmen2_image.h"
 #include "state_place.h"
 
@@ -180,24 +181,7 @@ static std::string find_rom(bool played)
 
 /* ---- sync rows (as game/xmen2_spec.c: from the export image only) --------------------------- */
 
-static uint32_t s_crc_table[256];
-
-static void crc_init(void)
-{
-    for (uint32_t i = 0; i < 256; i++) {
-        uint32_t c = i;
-        for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-        s_crc_table[i] = c;
-    }
-}
-
-static uint32_t crc32_update(uint32_t c, const uint8_t *p, size_t n)
-{
-    while (n--) c = s_crc_table[(c ^ *p++) & 0xFF] ^ (c >> 8);
-    return c;
-}
-
-static uint32_t crc32_bytes(const uint8_t *p, size_t n) { return crc32_update(0xFFFFFFFFu, p, n) ^ 0xFFFFFFFFu; }
+static uint32_t crc32_bytes(const uint8_t *p, size_t n) { return crc32_fast_update(0xFFFFFFFFu, p, n) ^ 0xFFFFFFFFu; }
 
 /* CRAM / VSRAM words big-endian and masked, as the references' dumps hold them */
 extern "C" void xmen2_words_be(uint8_t *out, const uint16_t *w, size_t n, uint16_t mask)
@@ -221,13 +205,13 @@ static uint32_t ram_crc_masked(const uint8_t *ram)
     static const uint8_t zeros[256] = { 0 };
     uint32_t lo = s_stack_low & 0xFFFFu, hi = XMEN2_STACK_TOP & 0xFFFFu;
     if ((s_stack_low & 0xFF0000u) != 0xFF0000u || hi < lo) hi = lo;
-    uint32_t c = crc32_update(0xFFFFFFFFu, ram, lo);
+    uint32_t c = crc32_fast_update(0xFFFFFFFFu, ram, lo);
     for (uint32_t n = hi - lo; n; ) {
         uint32_t k = n > sizeof zeros ? (uint32_t)sizeof zeros : n;
-        c = crc32_update(c, zeros, k);
+        c = crc32_fast_update(c, zeros, k);
         n -= k;
     }
-    c = crc32_update(c, ram + hi, 0x10000u - hi);
+    c = crc32_fast_update(c, ram + hi, 0x10000u - hi);
     return c ^ 0xFFFFFFFFu;
 }
 
@@ -260,10 +244,10 @@ static uint32_t game_crc(const XmImage *im, uint64_t sync)
             q = *e ? e + 1 : e;
         }
     }
-    uint32_t c = crc32_update(0xFFFFFFFFu, ram, sizeof ram);
-    c = crc32_update(c, vram, sizeof vram);
-    c = crc32_update(c, (const uint8_t *)im->cram, sizeof im->cram);
-    c = crc32_update(c, (const uint8_t *)im->vsram, sizeof im->vsram);
+    uint32_t c = crc32_fast_update(0xFFFFFFFFu, ram, sizeof ram);
+    c = crc32_fast_update(c, vram, sizeof vram);
+    c = crc32_fast_update(c, (const uint8_t *)im->cram, sizeof im->cram);
+    c = crc32_fast_update(c, (const uint8_t *)im->vsram, sizeof im->vsram);
     return c ^ 0xFFFFFFFFu;
 }
 
@@ -1376,7 +1360,6 @@ int main(int argc, char **argv)
         }
         machine_pixels_off();
     }
-    crc_init();
     if (const char *sl = getenv("XMEN2_STACK_LOW"); sl && *sl) s_stack_low = (uint32_t)strtoul(sl, nullptr, 0);
     if (const char *p = getenv("XMEN2_SYNC_CSV"); p && *p) {
         s_sync = fopen(p, "w");

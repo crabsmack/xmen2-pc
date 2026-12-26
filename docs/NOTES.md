@@ -675,6 +675,18 @@ of the time (noted where it mattered).
     clean), so this pin leaves 232cd0a out (the cause and the fix: next bullet but one).
     On 6693d84: phase.py 5 10/10, phase.py 7 as before (M1 = phase 6 all pass, M2/M3/M5 pass,
     M4 40/46, M6 the user's).
+- **The rows' CRC-32 takes eight bytes a step (2026-12-26).** `game/runtime/crc32_fast.h`
+  (slicing-by-8, the byte loop's values), in `platform/native/main.cpp` and `game/xmen2_spec.c`: a
+  sync row hashes 131 KB, 262 KB with `--game-rows`. A played run hashes nothing.
+  - Proof, old runners against new: `sync.csv` byte-identical on the TAS's first 20,000 frames,
+    native plain, `--fb` and `--fb --game-rows` (`game.csv` too), timed (`frames.csv` too) and
+    stepped-gen; `digest.csv` too in a session of scene 1. Control: one table swapped, and the plain
+    trace's `sync.csv` differs. `gate.py --mode native` passes. No online or state change.
+  - Time, ms a frame, old and new taking turns, median of 5, with other work on the machine (70-80%
+    CPU, so read the difference, not the level): native plain 0.934 -> 0.595, with `--fb
+    --game-rows` 2.834 -> 2.301, stepped-gen 1.307 -> 1.078.
+  - Every runner's SHA-1 changed, so the cached reference rows are made again, once, by the next
+    phase run.
 - **Exact mode's returns nobody waits for and the C callers (2026-10-24).** The fork's 232cd0a runs
   an RTS on from its address when no call site awaits it (generated JSRs await their return
   address: XCALL_BEGIN/END). The verification runner calls one function from C (verify.cpp
