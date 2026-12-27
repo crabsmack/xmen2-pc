@@ -231,6 +231,9 @@ personal details taken out and a new issue on the public repo; never sends anyth
 or where a player is goes into its redaction and into `uv run tools/problemreport_check.py` (~15 s; opens nothing).
 Options switched while playing (F9, F10, `auto`; NOTES "Options switched mid-run"): `uv run tools/lateoptioncheck.py OUT` (~3 min)
 compares the pictures with runs that had them all along, with controls; run it after a change to widescreen.cpp, present.cpp or those keys.
+Two players in every level (NOTES of that name): `uv run tools/coopcheck.py OUT` (1-5 min) starts each stage with two pads, plays
+both at random and compares every row with the recompiled 68000's, with controls; run it after a change to game/c or game/runtime.
+In the native machine the corpus plays only the first level and the attract demos, so nothing else compares a later one as a whole.
 Playtest recordings (`capture.cpp`; NOTES "Playtest recordings"): a dev build, or a package made with
 `package --playtest`, records every played run's inputs to `recordings/` beside the program, with a digest row a
 second; a release package doesn't (`XMEN2_RECORD=0/1` decides). `uv run tools/capture.py check TAKE` replays one

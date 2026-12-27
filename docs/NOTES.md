@@ -1151,7 +1151,7 @@ Criteria, rulings and the measurement contract: xmen2disasm `docs/phases/P6-enha
 - **Which corpus runs have two players** (options off): only `scenario-options-menu`, 3,192 of
   its 6,070 logic frames (3,194 with the step flag; 746 frame-tick waits). The TAS and
   `scenario-two-player` never have two players alive in a level: each has one frame with
-  `g_TwoPlayerStep` set and no wait: sync point 1 (see E3).
+  `g_TwoPlayerStep` set and no wait: sync point 1 (see E3). Every other level: "Two players in every level".
 
 ### E3: two players at the full rate (2026-10-21)
 
@@ -2889,6 +2889,33 @@ intentionally, I'd default to 3438". `fm_chip=ym3438|ym2612`, sound only, each s
       (1,909 rows).
 - `XMEN2_FIBER_ANYWHERE=1` is the check for this kind of bug: run a case twice and compare the
   game rows. A state file can't be loaded across processes with it set.
+
+### Two players in every level (2026-12-27)
+
+- **Why.** Another port stopped with two players past its first level, and no check had two players there. Here only
+  `scenario-options-menu` has two players alive, in SiberiaB1. The stage inputs (`game/mp_inputs`) do play every stage with
+  two pads, but against nothing: M4 counts who is in play, and a wrong picture or a wrong hit passed.
+- **It was wider than two players.** The frame-synchronous runners play the TAS's pads without its timing, so there it never
+  leaves scene 0. All 76 corpus runs' logs (`XMEN2_MP_LOG=1`) show scene 0, the four attract demos' levels (2, 4, 11, 21)
+  and menu screens: no other level's rows had been compared as a level, with one player either. Function by function they had (verify, on the timed runner's TAS).
+- **The check**: `uv run tools/coopcheck.py OUT` (28 s to 5 min, by the machine's load). 23 starts x 2 seeds: both players
+  joined through the select, two minutes of random play on both pads, the port's rows against the recompiled 68000 code's
+  (`XMen2SteppedGen`, started at the scene by `XMEN2_FIRST_SCENE=N`, game/xmen2_spec.c). **All equal**: 156,366 rows, 95,125
+  of them with both alive, 932 (CloneA5) to 7,210 a stage; no stop.
+- **Controls**: pad 2 unplugged, a stop on purpose, and player 2's pad let go for a second in the port alone all fail as they
+  should. A planted bug says what it adds: SavageA4_CamUpdate taking the nearer player's x twice when both are alive passes
+  all 76 corpus runs (stepped-gen against native) and fails both seeds of stage 32, at sync 1089 and 464.
+- **What differed, and why it is not counted**:
+  - Addresses of a scene's objects on the stack (AvalonB1, AvalonA3, BaniMazaA2, SavageA4, SpaceA1, CloneA5: `$2C` higher in
+    the port, which keeps no frame for Game_Main and Game_SceneLoop: "Game-memory locals whose address is kept"). One player
+    has them too. Nothing plays by them. `XMEN2_STACK_FRAMES=44` puts them right for the check only: they are in the digests
+    online seats compare, so making it the default belongs with the next `NP_VERSION`.
+  - Rows after the last player's death. Boulder_SpawnerTick then drops a rock at whatever d7 held (its C says so), and the
+    select after it copies a word the original left on its stack. So rows count up to that death; a stop counts to the end.
+  - SavageA4 makes the reference interpret 39-54 instructions: jump table entries at $0B7CF4-$0B7D12 that the
+    disassembly's labels lack. They run as the 68000 runs them. To close it: add them in xmen2disasm and sync.
+- **Not covered**: a stage's later part when both die early (CloneA5: 15 s a seed), Start (pause) in play, and players 3-4,
+  who have no reference.
 
 ### Controllers: one pad was players 1 and 2 (v1.0.0, Linux; 2026-10-25)
 

@@ -235,6 +235,10 @@ extern "C" void xm_native_mem_init(void)
     xm_arena_ffff = a + 0x10000;
     memset(xm_arena, 0, 0x10000);
     xm::s_sp = ((uint32_t)g_rom[0] << 24) | ((uint32_t)g_rom[1] << 16) | ((uint32_t)g_rom[2] << 8) | g_rom[3];
+    /* XMEN2_STACK_FRAMES=n (tools/coopcheck.py): n bytes of the stack taken at the start, as the original's frames of
+       Game_Main and Game_SceneLoop take 44 that this C keeps nowhere, so that a scene's objects on the stack have the
+       original's addresses in the rows. Never set in play: the addresses are in the digests seats compare online. */
+    if (const char *e = getenv("XMEN2_STACK_FRAMES"); e && *e) xm::frame_alloc((uint32_t)atoi(e));
 }
 
 /* Savestates (phase 7 R2, platform/native/state.cpp): the game's memory is the "arena" section: work

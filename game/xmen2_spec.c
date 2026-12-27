@@ -418,6 +418,41 @@ static int xmen2_instruction_hook(uint32_t pc)
 }
 #endif
 
+#ifdef XMEN2_STEPPED
+/* XMEN2_FIRST_SCENE=N (tools/coopcheck.py): a new game starts at scene N, as the port's --scene N (game/c/005C7C.c),
+   so that a stage no recording reaches has a reference here too. The game's own Game_ResetPlayers takes the scene from
+   g_ScnSiberiaB1, which nothing else reads: it holds N while that function runs and its own value again from the
+   next function on, so no sync row sees it. A stage with no select before it goes through one, as in the port. */
+#define XMEN2_RESET_PLAYERS 0x005C7Cu   /* Game_ResetPlayers */
+#define SCENE_TABLE  0xFFF3AEu          /* g_SceneTable: name, function */
+static int cerebro_screen(int scene)    /* "CerebroScreen ..." */
+{
+    uint32_t name = m68k_read32(SCENE_TABLE + 8u * (uint32_t)scene);
+    return m68k_read8(name) == 'C' && m68k_read8(name + 1) == 'e';
+}
+
+static int xmen2_first_scene_entry(uint32_t addr)
+{
+    static int first = -2, held = -1;
+    if (first == -2) {
+        const char *e = getenv("XMEN2_FIRST_SCENE");
+        first = e && *e ? atoi(e) : -1;
+    }
+    if (first < 0) return 0;
+    uint8_t *siberia = &g_ram[0xC690];   /* g_ScnSiberiaB1 */
+    if (held >= 0) { *siberia = (uint8_t)held; held = -1; }
+    if (addr != XMEN2_RESET_PLAYERS) return 0;
+    held = *siberia;
+    *siberia = (uint8_t)first;
+    if (first > 0 && !cerebro_screen(first) && !cerebro_screen(first - 1)) {
+        g_ram[0xC66E] = 0;               /* g_ResumeSceneIndex */
+        g_ram[0xC66F] = (uint8_t)first;
+        *siberia = g_ram[0xC678];        /* g_ScnPlayerSelect */
+    }
+    return 0;
+}
+#endif
+
 const GameSpec g_game_spec = {
     .display_name           = "X-Men 2: Clone Wars",
     .short_name             = "XMEN2",
@@ -444,6 +479,7 @@ const GameSpec g_game_spec = {
 #ifdef XMEN2_STEPPED
     .stepped                = 1,
     .instruction_hook       = xmen2_instruction_hook,
+    .on_entry               = xmen2_first_scene_entry,
 #endif
 #ifdef XMEN2_VERIFY
     .on_entry               = xmen2_verify_entry,
