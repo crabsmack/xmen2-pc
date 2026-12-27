@@ -14,7 +14,8 @@
  * perhaps still guesses: what the stopped frame ran with, which a playtest's recording leaves out.
  *
  * XMEN2_CRASH_REPORTS=DIR: the folders go in DIR, in headless runs too (0: no reports). The tests' stops:
- * XMEN2_CRASH_FRAME=N (a host exception, crash_win.cpp) and XMEN2_STOP_FRAME=N (a fatal error, main.cpp).
+ * XMEN2_CRASH_FRAME=N (a host exception, crash_win.cpp), XMEN2_CRASH_GAME_FRAME=N (one on the game's own stack)
+ * and XMEN2_STOP_FRAME=N (a fatal error, main.cpp).
  * `uv run tools/capture.py crash FOLDER` replays one; tools/crashcheck.py checks all of it.
  */
 #include <stdint.h>

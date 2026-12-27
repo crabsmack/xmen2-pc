@@ -60,8 +60,9 @@ def main() -> int:
         print(FRAME.sub(name, line) if "(" not in line.split("+0x", 1)[-1][:20] else line)
     if not shown:
         print("no [crash] lines in the log")
-    linux = re.findall(r"(?:xmen2|XMen2Native)\(\+0x([0-9a-f]+)\)", "\n".join(text))
-    if linux:   # glibc's backtrace lines: offsets into the program, named by addr2line from the same commit's build
+    # Linux: offsets into the program, named by addr2line from the same commit's build ("xmen2(+0x1234)" up to v1.11.0)
+    linux = re.findall(r"\b(?:xmen2|XMen2Native)\(?\+0x([0-9a-f]+)\b", "\n".join(text))
+    if linux:
         print("Linux frames: in WSL, on a build of the log's commit (native-build --wsl):\n"
               f"  addr2line -f -C -e XMen2Native {' '.join('0x' + o for o in linux)}")
     return 0

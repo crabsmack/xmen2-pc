@@ -115,7 +115,9 @@ def read_report(folder: Path) -> dict:
     f["frame"] = int(f["frame"].split()[0])
     f["args"] = shlex.split(m.group(1)) if m else []
     # the place without the program's name and the symbol only a build with its map beside it prints
-    f["stop"] = re.sub(r"\S+\.exe\+", "+", f["why"].split(" (")[0])
+    # (Linux: "signal 11 (Segmentation fault) at xmen2+0x1234"; before 2026-12-27 no place)
+    why = re.sub(r"^(signal \d+) \([^)]*\)", r"\1", f["why"])
+    f["stop"] = re.sub(r"\S+\.exe\+|\b(?:xmen2|XMen2Native)\+", "+", why.split(" (")[0])
     f["text"] = text
     return f
 

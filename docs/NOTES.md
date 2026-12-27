@@ -3634,8 +3634,8 @@ written is a model of the chip.
   - The counters line's `"host"`: the same totals, events, focus losses, minimizes, device resets,
     sound devices removed, and the 8 worst frames `[frame, ms, seconds, screen]`.
   - A crash: after the stack, `[crash] played T s, frame F, screen S, ...` (`xm_set_crash_note` in
-    crash_win.cpp). Linux had no crash report at all: a fatal signal now prints the signal, glibc's
-    backtrace and the note, then dies of it.
+    crash_win.cpp). Linux had no crash report at all: a fatal signal now prints the signal, the stack
+    and the note, then dies of it ("A crash on the game's own stack" below).
   - `xmen2.log`: when the log has nowhere to go (Windows: the double-click's console let go; Linux:
     stderr closed or /dev/null), it goes to xmen2.log beside the program, the run before's kept as
     xmen2.prev.log. `XMEN2_LOG=FILE` writes it to FILE whatever stderr is (the check). RecompLauncher
@@ -3710,13 +3710,32 @@ same stop. `platform/native/crash_report.cpp`.
   after a load is kept (the view is in the savestate; before, that press was lost from a recording).
 - **`uv run tools/capture.py crash FOLDER [--exe EXE]`** replays one: exit 0 the same stop, 1 not (the inputs
   DIFFER, another stop, or none). Use the build report.txt names.
-- **`uv run tools/crashcheck.py OUT`** (~2 min), 11 lines: a planted exception and a planted fatal error, one
-  after a quick load and two rewinds with other inputs played after each, F10 around a load, a seat over a bad
+- **`uv run tools/crashcheck.py OUT`** (~2 min), 12 lines: a planted exception (in the runner's
+  loop, and on the game's own stack) and a planted fatal error, one after a quick load and two rewinds with other inputs played after each, F10 around a load, a seat over a bad
   link, a release build's folder searched for names and paths, the fallback folder, and runs that must write
   nothing. Controls: a changed pad, and a log that ignores the load and the rewinds, must both DIFFER. On the
   build before this one the stops leave no folder.
-  Linux (the WSL build, by hand): signal 11 at frame 3,000, the replay's 3,000 digests equal, the same stop.
-- Test hooks: `XMEN2_CRASH_FRAME=N` (an exception), `XMEN2_STOP_FRAME=N` (a fatal error), `XMEN2_CRASH_REPORTS=DIR`
+  `--wsl` runs it all in WSL on `native-build --wsl`'s program (OUT is then a path there, such as /tmp/crashcheck).
+- **A crash on the game's own stack (2026-12-27)** left no report, on Windows or Linux, in every release with crash
+  reports up to v1.11.0; most crashes of the game's own code would be there. The check passed because it planted its
+  crash in the runner's loop, on the main stack. The game runs on a fiber, whose first return address is no code
+  (minicoro's 0xdeaddeaddeaddead):
+  - Windows asks the unhandled-exception filter from the thread's first frame, and the fiber's stack has none: the
+    program ended with no `[crash]` line at all. `xm_crash_guarded`, the fiber's first frame now, asks it.
+  - Linux: glibc's `backtrace()`, called in the signal handler, read that address and faulted: `[crash] signal 11`, then
+    nothing. Now the C++ runtime's unwinder walks the stack, and a fault in the walk ends it, keeping the frames so
+    far; the first line says where (`signal 11 (Segmentation fault) at xmen2+0x1234`). The log named each module with
+    its folder, which can name the user; now only the file. If the crash left a lock held that the report needs, the
+    program ends after 10 s instead of hanging.
+  - A null write at runner frame 5,000 of the TAS, inside the game's V-blank wait (the check's `game` case): 0 reports
+    before, on both. Now 19 frames of the program's on Windows and 18 on Ubuntu 24.04, down to the fiber's start, and
+    the report replays to the same stop (4,999 sync rows and digests, 0 differ).
+  - Android's unwinder stops at that address by itself: in an emulator (x86_64, a small program with this handler on the
+    engine's fiber) the handler reached its report before and after; now its lines have no folder either.
+  - Not covered: a stack overflow on the game's stack on Windows, and the recomp runners, whose game runs on the
+    engine's own fiber.
+- Test hooks: `XMEN2_CRASH_FRAME=N` (an exception), `XMEN2_CRASH_GAME_FRAME=N` (one on the game's stack),
+  `XMEN2_STOP_FRAME=N` (a fatal error), `XMEN2_CRASH_REPORTS=DIR`
   (the folders go there, headless runs too; `0`: none), `XMEN2_SCRIPT_BY_STEP=1` (the script goes on after a load
   instead of going back with the game: without it the frames played again get the same pads, and a log that
   ignored the load would pass).

@@ -13,7 +13,7 @@
  * crash_report.cpp). XMEN2_CRASH_FRAME=N makes the runner fault at runner frame N (xm_crash_test): the test
  * that the report works. A played XMen2Native adds a note after the stack (xm_set_crash_note,
  * diag.cpp: the frame, the screen, the time played). On Linux a fatal signal prints the same three
- * (glibc's backtrace for the stack). */
+ * (the C++ runtime's unwinder for the stack). */
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -194,63 +194,116 @@ extern "C" void xm_install_crash_trace(void)
     done = true;
     SetUnhandledExceptionFilter(on_unhandled);
 }
-#elif defined(__linux__)
-/* Linux: a fatal signal prints the signal, the stack (glibc's backtrace: module+offset, named where
-   the program exports the symbol) and the note, then dies of the signal as before. */
-#include <dlfcn.h>
-#ifdef __ANDROID__   /* bionic has no backtrace before API 33: the C++ runtime's unwinder */
-#include <unwind.h>
-struct Walk { void **pcs; int n, cap; };
-static _Unwind_Reason_Code walk_frame(struct _Unwind_Context *c, void *arg)
+
+/* fn(arg) at the bottom of a fiber's stack. Windows asks the unhandled-exception filter from the thread's
+   first frame, and a fiber's stack has none: a crash in the game's own code ended the program with no line
+   and no report. This frame asks it instead; the exception then goes on, and the program dies of it. */
+extern "C" void xm_crash_guarded(void (*fn)(void *), void *arg)
 {
-    Walk *w = (Walk *)arg;
-    if (w->n >= w->cap) return _URC_END_OF_STACK;
-    w->pcs[w->n++] = (void *)_Unwind_GetIP(c);
-    return _URC_NO_REASON;
-}
-static int backtrace(void **pcs, int cap)
-{
-    Walk w = { pcs, 0, cap };
-    _Unwind_Backtrace(walk_frame, &w);
-    return w.n;
-}
-static void backtrace_symbols_fd(void *const *pcs, int n, int)
-{
-    for (int i = 0; i < n; i++) {
-        Dl_info d = {};
-        if (dladdr(pcs[i], &d) && d.dli_fbase)
-            fprintf(stderr, "[crash]  #%d %s+0x%llx\n", i, d.dli_fname, (unsigned long long)((char *)pcs[i] - (char *)d.dli_fbase));
-        else fprintf(stderr, "[crash]  #%d %p\n", i, pcs[i]);
+    __try {
+        fn(arg);
+    } __except (on_unhandled(GetExceptionInformation())) {
     }
 }
-#else
-#include <execinfo.h>
-#endif
+#elif defined(__linux__)
+/* Linux and Android: a fatal signal prints the signal and where, the stack above it (module+offset, named
+   where the module exports the symbol; no folder, which can name the user) and the note, then the program
+   dies of the signal as before. */
+#include <dlfcn.h>
+#include <setjmp.h>
 #include <signal.h>
+#include <ucontext.h>
 #include <unistd.h>
+#include <unwind.h>
 
 static void (*s_note)(void);
 
-static void on_signal(int sig)
+/* "[crash] ... module+0xoffset (symbol+0xoff)", to the log and the report */
+static void say_at(const char *head, void *pc)
 {
-    fprintf(stderr, "[crash] signal %d (%s)\n", sig, strsignal(sig));
-    void *pcs[48];
-    int n = backtrace(pcs, 48);
-    fflush(stderr);
-    backtrace_symbols_fd(pcs, n, 2);
-    keep_line("[crash] signal %d (%s)\n", sig, strsignal(sig));
-    for (int i = 0; i < n; i++) {   /* the same frames, their modules without the folders */
-        Dl_info d = {};
-        if (!dladdr(pcs[i], &d) || !d.dli_fname) { keep_line("[crash]  #%d %p\n", i, pcs[i]); continue; }
-        const char *base = strrchr(d.dli_fname, '/');
-        keep_line("[crash]  #%d %s+0x%llx%s%s%s\n", i, base ? base + 1 : d.dli_fname,
-                  (unsigned long long)((char *)pcs[i] - (char *)d.dli_fbase), d.dli_sname ? " (" : "",
-                  d.dli_sname ? d.dli_sname : "", d.dli_sname ? ")" : "");
+    char at[700];
+    Dl_info d = {};
+    if (!dladdr(pc, &d) || !d.dli_fname) {
+        snprintf(at, sizeof at, "0x%llx", (unsigned long long)(uintptr_t)pc);
+    } else {
+        const char *slash = strrchr(d.dli_fname, '/');
+        int n = snprintf(at, sizeof at, "%.200s+0x%llx", slash ? slash + 1 : d.dli_fname,
+                         (unsigned long long)((char *)pc - (char *)d.dli_fbase));
+        if (d.dli_sname)
+            snprintf(at + n, sizeof at - (size_t)n, " (%.400s+0x%llx)", d.dli_sname,
+                     (unsigned long long)((char *)pc - (char *)d.dli_saddr));
     }
+    fprintf(stderr, "%s%s\n", head, at);
+    keep_line("%s%s\n", head, at);
+}
+
+struct Walk { void *pcs[48]; int n; };
+
+static _Unwind_Reason_Code walk_frame(struct _Unwind_Context *c, void *arg)
+{
+    Walk *w = (Walk *)arg;
+    void *pc = (void *)_Unwind_GetIP(c);
+    if (w->n >= 48 || !pc) return _URC_END_OF_STACK;
+    w->pcs[w->n++] = pc;
+    return _URC_NO_REASON;
+}
+
+static sigjmp_buf s_walk_over;
+static void on_walk_fault(int) { siglongjmp(s_walk_over, 1); }
+
+/* The unwinder reads the code at each return address, and the game's fiber begins at one that is none
+   (minicoro's 0xdeaddeaddeaddead): every walk of the game's stack ends in a fault, which keeps the frames
+   so far, as a broken stack's does (walk_guarded's __try on Windows). glibc's backtrace() died of it, and
+   a crash in the game's own code left one line and no report. */
+static void walk_guarded(Walk *w)
+{
+    static const int faults[] = { SIGSEGV, SIGBUS };
+    struct sigaction sa = {};
+    sa.sa_handler = on_walk_fault;
+    sa.sa_flags = SA_ONSTACK;
+    sigemptyset(&sa.sa_mask);
+    sigset_t open;
+    sigemptyset(&open);
+    for (int f : faults) {
+        sigaction(f, &sa, nullptr);
+        sigaddset(&open, f);
+    }
+    if (!sigsetjmp(s_walk_over, 1)) {   /* 1: the signals blocked now are blocked again after it */
+        pthread_sigmask(SIG_UNBLOCK, &open, nullptr);
+        _Unwind_Backtrace(walk_frame, w);
+        pthread_sigmask(SIG_BLOCK, &open, nullptr);
+    }
+    for (int f : faults) signal(f, SIG_DFL);
+}
+
+static void on_signal(int sig, siginfo_t *, void *context)
+{
+    /* a lock the crashed code held would keep the report waiting for ever: then the program ends here */
+    signal(SIGALRM, SIG_DFL);
+    alarm(10);
+    void *pc = nullptr;
+#if defined(__x86_64__)
+    pc = (void *)((ucontext_t *)context)->uc_mcontext.gregs[REG_RIP];
+#elif defined(__aarch64__)
+    pc = (void *)((ucontext_t *)context)->uc_mcontext.pc;
+#endif
+    char head[96];
+    snprintf(head, sizeof head, "[crash] signal %d (%s) at ", sig, strsignal(sig));
+    say_at(head, pc);
+    static Walk w;
+    walk_guarded(&w);
+    int from = 0;
+    for (int i = 0; i < w.n; i++)
+        if (w.pcs[i] == pc) from = i + 1;   /* past this handler's own frames and the one just said */
+    for (int i = from; i < w.n; i++) {
+        snprintf(head, sizeof head, "[crash]  #%d ", i - from + 1);
+        say_at(head, w.pcs[i]);
+    }
+    fflush(stderr);
     if (s_note) s_note();
     fflush(stderr);
-    signal(sig, SIG_DFL);
-    raise(sig);
+    alarm(0);
+    raise(sig);   /* SA_RESETHAND: the signal's own end, once this returns */
 }
 
 extern "C" void xm_install_crash_report(void (*)(unsigned long, void *)) {}
@@ -265,8 +318,8 @@ extern "C" void xm_install_crash_trace(void)
     ss.ss_size = sizeof alt;
     sigaltstack(&ss, nullptr);
     struct sigaction sa = {};
-    sa.sa_handler = on_signal;
-    sa.sa_flags = SA_ONSTACK | SA_RESETHAND;
+    sa.sa_sigaction = on_signal;
+    sa.sa_flags = SA_ONSTACK | SA_RESETHAND | SA_SIGINFO;
     sigemptyset(&sa.sa_mask);
     static const int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT };
     for (int sig : sigs) sigaction(sig, &sa, nullptr);
@@ -277,20 +330,27 @@ extern "C" void xm_install_crash_report(void (*)(unsigned long, void *)) {}
 extern "C" void xm_install_crash_trace(void) {}
 #endif
 
+#ifndef _WIN32   /* (a signal's handler is every stack's) */
+extern "C" void xm_crash_guarded(void (*fn)(void *), void *arg) { fn(arg); }
+#endif
+
 /* a runner's last word after the stack: diag.cpp's frame, screen and time in a played run */
 extern "C" void xm_set_crash_note(void (*note)(void)) { s_note = note; }
 
-/* XMEN2_CRASH_FRAME=N: fault at runner frame N (the crash report's own test) */
-extern "C" void xm_crash_test(uint64_t frame)
+/* The crash report's own tests: fault at runner frame N. XMEN2_CRASH_FRAME=N from the runner's loop;
+   XMEN2_CRASH_GAME_FRAME=N from the native runner's game, on the fiber's stack the game runs on
+   (machine.cpp plat_sync_point), where a crash of the game's own code is. */
+static void crash_at(const char *name, uint64_t frame, long long *at)
 {
-    static long long at = -2;
-    if (at == -2) {
-        const char *e = getenv("XMEN2_CRASH_FRAME");
-        at = e && *e ? atoll(e) : -1;
+    if (*at == -2) {
+        const char *e = getenv(name);
+        *at = e && *e ? atoll(e) : -1;
     }
-    if ((long long)frame == at) {
-        fprintf(stderr, "[crash] XMEN2_CRASH_FRAME=%lld: faulting on purpose\n", at);
+    if ((long long)frame == *at) {
+        fprintf(stderr, "[crash] %s=%lld: faulting on purpose\n", name, *at);
         fflush(stderr);
         *(volatile int *)(uintptr_t)0 = 0;
     }
 }
+extern "C" void xm_crash_test(uint64_t frame) { static long long at = -2; crash_at("XMEN2_CRASH_FRAME", frame, &at); }
+extern "C" void xm_crash_test_game(uint64_t frame) { static long long at = -2; crash_at("XMEN2_CRASH_GAME_FRAME", frame, &at); }

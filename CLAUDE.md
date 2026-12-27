@@ -131,7 +131,7 @@ uv run tools/crashsym.py PLAYER.log [--map MAP]   # names XMen2.exe+0x... frames
 A stop (a crash, xm::fatal) of a played run leaves crash-reports/<time>/ with its inputs (crash_report.cpp, NOTES
 "Crash reports"); a new way for the port to stop calls xm_stopping(why) before it exits:
 uv run tools/capture.py crash FOLDER [--exe EXE]   # replays one: the same stop?
-uv run tools/crashcheck.py OUT                     # ~2 min: planted stops, loads, rewinds, online, controls
+uv run tools/crashcheck.py OUT [--wsl]             # ~2 min: planted stops, loads, rewinds, online, controls (--wsl: the Linux build)
 XMEN2_PRESENT_TRACE=FILE (played run) + uv run tools/presenttrace.py FILE [--display-hz H]
 #   frame pacing: what each display refresh showed (judder, dropped pictures, timer lateness);
 #   XMEN2_FULLSCREEN=1 starts fullscreen. NOTES "Present trace"
