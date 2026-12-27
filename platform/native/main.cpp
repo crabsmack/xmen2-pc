@@ -544,9 +544,24 @@ extern "C" void plat_frame_audio(uint64_t frame)
 extern "C" int plat_realtime(void) { return s_interactive; }
 void main_np_slip(double us) { if (s_interactive) host_slip(us); }   /* netplay.cpp: the scheduler held a frame */
 
+/* XMEN2_PICTURE_FAULT=SCENE (tools/picturediff.py's control): on that scene (g_SceneIndex) 4 x 4 pixels of the
+   wide view's right margin are off by one in each colour, in every picture drawn; each says so in the log */
+static void picture_fault(void)
+{
+    static const char *e = getenv("XMEN2_PICTURE_FAULT");
+    static const int scene = e && *e ? atoi(e) : -1;
+    int w = machine_screen_width();
+    if (scene < 0 || !machine_pixels() || w <= 320 || w > FB_W) return;
+    if ((int16_t)(xm_ram_peek8(0xCC64) << 8 | xm_ram_peek8(0xCC65)) != scene) return;
+    for (int y = 100; y < 104; y++)
+        for (int x = w - 4; x < w; x++) s_fb[y][x] ^= 0x010101u;
+    fprintf(stderr, "[picture-fault] frame %llu\n", (unsigned long long)machine_frame_no());
+}
+
 extern "C" void plat_after_render(void)
 {
     if (quiet()) return;
+    picture_fault();
     present_after_render(machine_frame_no(), s_interactive != 0, FB_W);
 }
 

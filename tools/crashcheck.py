@@ -2,10 +2,13 @@
 (platform/native/crash_report.cpp; docs/NOTES.md "Crash reports").
 
     uv run tools/crashcheck.py OUT [--exe EXE] [--only CASE,...]
+    uv run tools/crashcheck.py OUT --wsl [...]      the same in WSL, on `native-build --wsl`'s program (or --exe, a WSL path)
 
 Headless and silent. Each planted stop's folder is replayed by its own command (tools/capture.py replay_report):
 the same reason at the same frame, and every sync row and canonical digest of the timeline the game was on equal.
-  exception    a host exception in the TAS (XMEN2_CRASH_FRAME)
+  exception    a host exception in the TAS (XMEN2_CRASH_FRAME), in the runner's loop
+  game         ... in the game's own code, on the fiber's stack (XMEN2_CRASH_GAME_FRAME): its frames in the log and in
+               the report, no folder in either
   fatal        one of the port's own fatal errors (XMEN2_STOP_FRAME)
   jumps        after a quick load and two rewinds, with other inputs played after each (XMEN2_SCRIPT_BY_STEP)
   f10          the wide game: an F10 a load undid is not in the inputs, one pressed right after the load is
@@ -38,7 +41,7 @@ import harness  # noqa: E402
 from recordcheck import frames_of, script_of, with_flip  # noqa: E402
 
 JUMPS = "2000:save,3000:load,4500:rewind90,5200:rewind200"
-CASES = ("exception", "fatal", "jumps", "f10", "online", "release", "fallback", "normal", "off")
+CASES = ("exception", "game", "fatal", "jumps", "f10", "online", "release", "fallback", "normal", "off")
 
 
 def main() -> int:
@@ -46,7 +49,10 @@ def main() -> int:
     ap.add_argument("out")
     ap.add_argument("--exe", default="")
     ap.add_argument("--only", default=",".join(CASES))
+    ap.add_argument("--wsl", action="store_true", help="run the check in this machine's WSL")
     a = ap.parse_args()
+    if a.wsl:
+        return in_wsl(a)
     src = Path(a.exe).resolve() if a.exe else capture.native_exe()
     out = Path(a.out).resolve()
     if out.exists():
@@ -74,7 +80,8 @@ def main() -> int:
     def run(exe: Path, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
         e = {**os.environ, "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy", "XMEN2_NO_MESSAGEBOX": "1",
              "LOCALAPPDATA": str(out / "appdata"), "XDG_STATE_HOME": str(out / "appdata")}
-        for k in ("XMEN2_RECORD", "XMEN2_LOG", "XMEN2_CRASH_REPORTS", "XMEN2_CRASH_FRAME", "XMEN2_STOP_FRAME"):
+        for k in ("XMEN2_RECORD", "XMEN2_LOG", "XMEN2_CRASH_REPORTS", "XMEN2_CRASH_FRAME", "XMEN2_CRASH_GAME_FRAME",
+                  "XMEN2_STOP_FRAME"):
             e.pop(k, None)
         return subprocess.run([str(exe), *args], env={**e, **(env or {})}, cwd=exe.parent, capture_output=True, text=True,
                               errors="replace", timeout=900)
@@ -97,6 +104,7 @@ def main() -> int:
         r = run(exe, rom, "--benchmark", "9000", "--input-script", str(d / "script.input"), "--session", "7", "--digest",
                 str(d / "digest.csv"), *args,
                 env={"XMEN2_CRASH_REPORTS": str(d / "reports"), "XMEN2_SYNC_CSV": str(d / "sync.csv"), **stop, **(env or {})})
+        (d / "log.txt").write_text(r.stderr)
         got = folders(d / "reports")
         if r.returncode == 0 or len(got) != 1:
             return None, False, f"exit {r.returncode}, {len(got)} reports: {r.stderr[-400:]}"
@@ -127,6 +135,19 @@ def main() -> int:
         report("exception", ok, why)
         if folder:
             differs("control-pads", folder, with_rows((folder / "inputs.input").read_text(), lambda t: with_flip(t, 2000)), stop)
+
+    def game() -> None:
+        folder, ok, why = stopped("game", script_of(pads), {"XMEN2_CRASH_GAME_FRAME": "5000"})
+        if folder:
+            here = re.escape(src.name) + r"\+0x"
+            first = (r"exception C0000005 at " if os.name == "nt" else r"signal 11 \([^)]*\) at ") + here
+            for what, text in (("log", (out / "game" / "log.txt").read_text()), ("report", (folder / "report.txt").read_text())):
+                lines = [l for l in text.splitlines() if l.startswith("[crash]")]
+                stack = [l for l in lines if re.match(r"\[crash\]  #\d+ " + here, l)]
+                paths = [l for l in lines if "crash-reports/" not in l and re.search(r"[\\/]", l)]
+                ok = ok and any(re.match(r"\[crash\] " + first, l) for l in lines) and len(stack) >= 3 and not paths
+                why += f"; {what}: {len(stack)} frames of the program's, folders: {paths[:1] or 'none'}"
+        report("game", ok, why)
 
     def fatal() -> None:
         report("fatal", *stopped("fatal", script_of(pads), {"XMEN2_STOP_FRAME": "5000"})[1:])
@@ -240,8 +261,8 @@ def main() -> int:
         report("off", r.returncode == q.returncode == 5 and same, f"exits {r.returncode}, {q.returncode}; the program's folder as it was: {same}")
 
     todo = [c for c in CASES if c in a.only.split(",")]
-    fns = dict(exception=exception, fatal=fatal, jumps=jumps, f10=f10, online=online, release=release, fallback=fallback,
-               normal=normal, off=off)
+    fns = dict(exception=exception, game=game, fatal=fatal, jumps=jumps, f10=f10, online=online, release=release,
+               fallback=fallback, normal=normal, off=off)
 
     def guarded(c: str) -> None:
         try:
@@ -252,6 +273,16 @@ def main() -> int:
         list(ex.map(guarded, todo))
     print("all pass" if not fails else f"failed: {', '.join(fails)}")
     return 1 if fails else 0
+
+
+def in_wsl(a) -> int:
+    """This check in WSL; OUT is a WSL path (a folder of its own there: /mnt is slow)."""
+    import xmen2check
+    here, exe = xmen2check.wsl_path(common.ROOT), a.exe or xmen2check.linux_native_dir() + "/XMen2Native"
+    r = subprocess.run(xmen2check.wsl_argv(
+        f"cd '{here}' && XMEN2_REFS='{xmen2check.wsl_path(harness.refs_dir())}' python3 tools/crashcheck.py '{a.out}' "
+        f"--exe {exe} --only {a.only}"))
+    return r.returncode
 
 
 def heads(text: str) -> str:

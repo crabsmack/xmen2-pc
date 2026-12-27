@@ -1880,12 +1880,16 @@ def package_recomplauncher(stage: Path) -> None:
     shutil.copy2(RECOMPLAUNCHER_JSON, stage / "recomplauncher.json")
 
 
-def linux_native_build() -> str:
-    """`native-build` in this machine's WSL Ubuntu (P9), build dir ~/xmen2-native-build/<hash of the
-    tree> (one per source tree); returns that directory (holding XMen2Native)."""
+def linux_native_dir() -> str:
+    """This tree's Linux build directory in WSL: ~/xmen2-native-build/<hash of the tree's path>."""
     import hashlib
-    root = wsl_path(common.ROOT)
-    bdir = "$HOME/xmen2-native-build/" + hashlib.sha1(root.encode()).hexdigest()[:10]
+    return "$HOME/xmen2-native-build/" + hashlib.sha1(wsl_path(common.ROOT).encode()).hexdigest()[:10]
+
+
+def linux_native_build() -> str:
+    """`native-build` in this machine's WSL Ubuntu (P9), in linux_native_dir() (one per source tree);
+    returns that directory (holding XMen2Native)."""
+    root, bdir = wsl_path(common.ROOT), linux_native_dir()
     r = wsl_run(f"cd '{root}' && XMEN2_BUILD={bdir} python3 tools/xmen2check.py native-build --json")
     j = next((json.loads(l) for l in reversed(r.stdout.splitlines()) if l.startswith("{")), None)
     if r.returncode or not j or not j.get("ok"):

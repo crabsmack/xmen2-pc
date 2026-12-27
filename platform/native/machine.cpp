@@ -781,6 +781,9 @@ static void game_main(void *arg)
     machine_fatal("the game's entry point returned");
 }
 
+extern "C" void xm_crash_guarded(void (*fn)(void *), void *arg);   /* game/runtime/crash_win.cpp */
+static void game_fiber(void *arg) { xm_crash_guarded(game_main, arg); }   /* a crash on this stack leaves its report too */
+
 static void yield_to_host(int why)
 {
     s_yield = why;
@@ -909,9 +912,12 @@ static void sprite_limits(void)
     gvdp_set_unlimited_sprites(g_opt.unlimited_sprites || g_opt.widescreen || g_opt.players > 2);
 }
 
+extern "C" void xm_crash_test_game(uint64_t frame);   /* game/runtime/crash_win.cpp */
+
 extern "C" void plat_sync_point(void)
 {
     if (s_depth) return;
+    xm_crash_test_game(s_frame_no);   /* XMEN2_CRASH_GAME_FRAME */
     yield_to_host(YIELD_SYNC);
     fsync_vint();
     ws_frame_setup();
@@ -1040,7 +1046,7 @@ extern "C" void machine_start(void)
        the OS puts it, a new place each run, so a game that reads stale stack bytes plays differently
        run to run (the fixed place hid Cam_TrackBoth's with none in play: NOTES "scene42") */
     fiber_set_placement(getenv("XMEN2_FIBER_ANYWHERE") ? 0 : (uintptr_t)XM_FIBER_BASE);
-    s_game_fiber = fiber_create(GAME_STACK, GAME_STACK, game_main, nullptr);
+    s_game_fiber = fiber_create(GAME_STACK, GAME_STACK, game_fiber, nullptr);
     if (!s_host_fiber || !s_game_fiber) machine_fatal("cannot make the game's fiber");
     paint_stack();
 }
