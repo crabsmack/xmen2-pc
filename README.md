@@ -426,6 +426,9 @@ the phase checkers use it). The program it builds is the one the zips call `XMen
 Android: `uv run tools/android_build.py --app` builds the APK, with `ANDROID_HOME` naming an SDK that has the
 NDK and CMake the script asks for, and Gradle on the PATH.
 
+Linux on 64-bit ARM, cross-compiled on an x86-64 Linux: add `--arch arm64`
+([docs/NOTES.md](docs/NOTES.md), "Linux on ARM64", lists the packages it needs).
+
 Windows: Visual Studio 2022 with the C++ workload. Linux: `build-essential cmake ninja-build
 pkg-config libsdl2-dev`. The rest of `tools/` (the recompiler, the trace harness and the phase
 checkers) is described in [CLAUDE.md](CLAUDE.md) and [docs/NOTES.md](docs/NOTES.md).

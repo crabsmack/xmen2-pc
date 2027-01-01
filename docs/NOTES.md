@@ -4187,6 +4187,35 @@ Another port's release found the same shape first.
 - Debian 12 (2.36) and Ubuntu 22.04 (2.35) stay out: 22.04's SDL (2.0.20) also lacks what the code
   calls (2.24's).
 
+## Linux on ARM64 (2027-01-01)
+
+A second Linux package, `xmen2-native-linux-arm64.zip`, for ARM handhelds and boards. **Experimental: it has run under emulation
+only**, until a player confirms it on a device. Not released yet.
+
+- **No game code changed.** The Linux package's sources, cross-compiled in the same distro (GCC 13) with
+  `platform/native/linux-arm64.cmake`, SDL2 from the system. `-fsigned-char` is on for the engine's libraries too: `char` is unsigned on
+  ARM. `librashader.so` is cross-compiled by `tools/librashader_linux.py --arch arm64` (2 min 5 s, once) into a cache of its own. Loaded under emulation;
+  no preset drawn with it.
+- **The same game**: `xmen2check.py package --platform linux-arm64` plays both Linux builds of the tree, the ARM64 one under
+  `qemu-aarch64`, and compares them (`tools/arm64_replay.py`). 29 of 29 runs equal, 150,683 game rows
+  (2027-01-01, 14 min with both builds already made, glibc 2.38, 0 ROM windows in 21 files): the whole TAS's rows (51,209, equal to the recompiled 68000's too);
+  five recorded runs' rows, pictures and sound; all 23 stage starts with four players at 16:9, no sprite limits and frames in between:
+  rows, every picture shown, and sound.
+- **Its control**: pad 1 let go for the last 600 frames of one stage, on the ARM64 side only, must be caught by every comparison
+  (rows, pictures, pictures in between, sound). The first control, one button in `scenario-two-player`, changed only the game rows, so it
+  said nothing of the other three.
+- **The package refuses** a program or library built for the other processor (the ELF header), and one needing a glibc over 2.39.
+- **Not checked**: a real device: a sound device, a graphics driver, shader presets, controllers, speed, the launcher in a window; online
+  play between it and a PC (the Android app is the same ARM64 code).
+- **For a release**: run it beside the other packages; phase.py doesn't. It never holds one up: if it fails, ship the others and say so. The
+  PC's zip keeps its name, which launchers and listings know; they tell this one by `arm64` in its name. The downloads say: "Linux on
+  64-bit ARM (experimental): for ARM handhelds and boards, not PCs or the Steam Deck. Checked under emulation, not yet on a real
+  device: reports are welcome."
+- **Setting the distro up**, once, as root: `Architectures: amd64` in each stanza of /etc/apt/sources.list.d/ubuntu.sources; a second file
+  with `Architectures: arm64`, `URIs: http://ports.ubuntu.com/ubuntu-ports`, the same suites and Signed-By; `dpkg --add-architecture
+  arm64`, `apt-get update`, `apt-get install --no-install-recommends gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
+  libsdl2-dev:arm64`; `rustup target add aarch64-unknown-linux-gnu`.
+
 ## Android (2026-12-23)
 
 The same native port as an app, for a controller or the touchscreen. Released with v1.10.0 (a beta). The package name is

@@ -1739,10 +1739,14 @@ def cmd_native_build(a) -> dict:
     snapshot, the bridges and the export table as `build` makes them, then CMake with
     XMEN2_NATIVE_ONLY (no recompiler, no generated code, no recomp runners) and the one target.
     --wsl: the build in WSL that `package --platform linux` and `netplay --linux-seats` use (phase.py
-    makes it while its other stages run, not inside a session)."""
+    makes it while its other stages run, not inside a session). --arch arm64: cross-compiled for 64-bit
+    ARM on an x86-64 Linux (NOTES "Linux on ARM64")."""
     common.ensure_rom()   # (game/xmen2.bin: WSL's build finds it there)
     if a.wsl:
-        return {"ok": True, "dir": linux_native_build()}
+        return {"ok": True, "dir": linux_native_build(a.arch)}
+    cross = a.arch == "arm64"
+    if cross and not sys.platform.startswith("linux"):
+        sys.exit("--arch arm64: cross-compiled on Linux (--wsl: in this machine's WSL)")
     snap = snapshot_handc()
     for mode, d in (("stepped", "bridge"), ("native", "bridge_native")):
         r = subprocess.run([sys.executable, str(common.ROOT / "tools" / "bridge.py"), "--out", str(BUILD / d),
@@ -1758,7 +1762,8 @@ def cmd_native_build(a) -> dict:
     if sys.platform.startswith("linux"):
         # shader_preset's librashader.so: built once per version from its pinned source (cached outside the
         # build dir; native.cmake copies it beside the program). A failure leaves the option without it.
-        r = subprocess.run([sys.executable, str(common.ROOT / "tools" / "librashader_linux.py"), "--json"],
+        r = subprocess.run([sys.executable, str(common.ROOT / "tools" / "librashader_linux.py"), "--json",
+                            *(["--arch", "arm64"] if cross else [])],
                            capture_output=True, text=True)
         librashader = next((json.loads(l) for l in reversed(r.stdout.splitlines()) if l.startswith("{")),
                            {"ok": False, "how": (r.stdout + r.stderr).strip()[-300:]})
@@ -1767,6 +1772,8 @@ def cmd_native_build(a) -> dict:
         # Linux: Ninja where it is installed (Ubuntu 24.04's WSL image has none: Makefiles there)
         args += ["-G", GENERATOR, "-A", "x64"] if sys.platform == "win32" else \
                 ["-G", "Ninja" if shutil.which("ninja") else "Unix Makefiles", "-DCMAKE_BUILD_TYPE=Release"]
+        if cross:
+            args += [f"-DCMAKE_TOOLCHAIN_FILE={common.ROOT / 'platform' / 'native' / 'linux-arm64.cmake'}"]
         if cmake(*args, logfile=BUILD / "configure.log"):
             sys.exit(f"configure failed: {BUILD / 'configure.log'}")
     rc = cmake("--build", str(BUILD), "--config", "Release", "--target", "XMen2Native", "--parallel",
@@ -1791,6 +1798,24 @@ def wsl_path(p: Path) -> str:
 LINUX_DISTRO = os.environ.get("XMEN2_WSL_DISTRO", "Ubuntu-24.04")
 # The newest glibc any packaged ELF file may need: the package fails above it (Ubuntu 24.04's).
 LINUX_GLIBC_MAX = "2.39"
+# The processors the Linux package is made for. The PC's names stay as they were (listings and launchers know
+# its zip by name, and tell the other by "arm64" in its own). run: what plays the program on this PC; machine:
+# the ELF header's e_machine. NOTES "Linux on ARM64".
+LINUX_ARCHES = {
+    "x86_64": {"suffix": "", "machine": 62, "objdump": "objdump", "run": "", "needs": ""},
+    "arm64": {"suffix": "-arm64", "machine": 183, "objdump": "aarch64-linux-gnu-objdump", "run": "qemu-aarch64 ",
+              "needs": "a 64-bit ARM processor, "},
+}
+ARM64_TOOLS = ("; ".join(f"command -v {x} > /dev/null || echo {x}" for x in
+                         ("aarch64-linux-gnu-g++", "aarch64-linux-gnu-objdump", "qemu-aarch64"))
+               + "; [ -e /usr/lib/aarch64-linux-gnu/libSDL2-2.0.so.0 ] || echo libsdl2-dev:arm64")
+
+
+def elf_machine(p: Path) -> int | None:
+    """An ELF file's e_machine (62 = x86-64, 183 = ARM64); None for any other file."""
+    with open(p, "rb") as f:
+        h = f.read(20)
+    return int.from_bytes(h[18:20], "little") if len(h) == 20 and h[:4] == b"\x7fELF" else None
 
 
 def wsl_argv(cmd: str) -> list[str]:
@@ -1812,12 +1837,12 @@ def glibc_needs(objdump_t: str) -> str | None:
     return max(vs, key=glibc_version_key) if vs else None
 
 
-def glibc_floor(stage: Path, names: list[str]) -> dict:
+def glibc_floor(stage: Path, names: list[str], objdump: str = "objdump") -> dict:
     """Each packaged ELF file's newest glibc symbol version, measured in LINUX_DISTRO, the floor over
     them, and the build distro's own glibc. A file that can't be measured fails the package."""
     per: dict[str, str | None] = {}
     for n in names:
-        r = wsl_run(f"objdump -T '{wsl_path(stage / n)}'", timeout=300)
+        r = wsl_run(f"{objdump} -T '{wsl_path(stage / n)}'", timeout=300)
         per[n] = glibc_needs(r.stdout) if r.returncode == 0 else None
     b = wsl_run("ldd --version | head -1", timeout=120)
     m = re.search(r"(\d+\.\d+)\s*$", b.stdout.strip().splitlines()[0] if b.stdout.strip() else "")
@@ -1884,37 +1909,47 @@ def package_recomplauncher(stage: Path) -> None:
     shutil.copy2(RECOMPLAUNCHER_JSON, stage / "recomplauncher.json")
 
 
-def linux_native_dir() -> str:
-    """This tree's Linux build directory in WSL: ~/xmen2-native-build/<hash of the tree's path>."""
+def linux_native_dir(arch: str = "x86_64") -> str:
+    """This tree's Linux build directory in WSL: ~/xmen2-native-build/<hash of the tree's path>[-arm64]."""
     import hashlib
-    return "$HOME/xmen2-native-build/" + hashlib.sha1(wsl_path(common.ROOT).encode()).hexdigest()[:10]
+    return ("$HOME/xmen2-native-build/" + hashlib.sha1(wsl_path(common.ROOT).encode()).hexdigest()[:10]
+            + LINUX_ARCHES[arch]["suffix"])
 
 
-def linux_native_build() -> str:
-    """`native-build` in this machine's WSL Ubuntu (P9), in linux_native_dir() (one per source tree);
-    returns that directory (holding XMen2Native)."""
-    root, bdir = wsl_path(common.ROOT), linux_native_dir()
-    r = wsl_run(f"cd '{root}' && XMEN2_BUILD={bdir} python3 tools/xmen2check.py native-build --json")
+def linux_native_build(arch: str = "x86_64") -> str:
+    """`native-build` in this machine's WSL Ubuntu (P9), in linux_native_dir() (one per source tree and
+    processor); returns that directory (holding XMen2Native)."""
+    if arch == "arm64":
+        r = wsl_run(ARM64_TOOLS, timeout=120)
+        if r.returncode or r.stdout.strip():
+            sys.exit(f"WSL {LINUX_DISTRO} lacks {', '.join(r.stdout.split()) or r.stderr.strip()[-300:]} "
+                     '(docs/NOTES.md "Linux on ARM64" has the setup)')
+    root, bdir = wsl_path(common.ROOT), linux_native_dir(arch)
+    r = wsl_run(f"cd '{root}' && XMEN2_BUILD={bdir} python3 tools/xmen2check.py native-build --arch {arch} --json")
     j = next((json.loads(l) for l in reversed(r.stdout.splitlines()) if l.startswith("{")), None)
     if r.returncode or not j or not j.get("ok"):
         sys.exit(f"WSL native-build failed: {(r.stdout + r.stderr).strip()[-600:]}")
     return bdir
 
 
-def package_linux(a) -> dict:
+def package_linux(a, arch: str = "x86_64") -> dict:
     """P9: the Linux package, built and checked in this machine's WSL Ubuntu (P5-port.md R7):
     `native-build` there (build dir ~/xmen2-native-build/<hash of the tree>), staged here with a README and the
     licenses (SDL2 is the system's: libsdl2-2.0-0), zipped (the runner keeps its exec bit), scanned
     for ROM windows, smoke-tested in WSL (600 frames on the ROM; a changed ROM refused), and its
-    TAS trace in WSL as the stepped runners play it (tas_sync: P1's comparison, on Linux)."""
+    TAS trace in WSL as the stepped runners play it (tas_sync: P1's comparison, on Linux). arch "arm64":
+    cross-compiled there, run under qemu-aarch64, and instead of the one trace its runs are compared
+    with the x86-64 build's (tools/arm64_replay.py)."""
     import zipfile
     sys.path.insert(0, str(common.ROOT / "tools"))
     import harness
     import romscan
     common.ensure_rom()
     wsl = wsl_run
-    bdir = linux_native_build()
-    name = "xmen2-playtest-linux" if a.playtest else "xmen2-native-linux"
+    ar = LINUX_ARCHES[arch]
+    plat = "linux" + ar["suffix"]
+    bdir = linux_native_build(arch)
+    name = f"xmen2-playtest-{plat}" if a.playtest else f"xmen2-native-{plat}"
     stage = BUILD / "package" / name
     if stage.exists():
         shutil.rmtree(stage)
@@ -1928,8 +1963,12 @@ def package_linux(a) -> dict:
     if c.returncode:
         sys.exit(f"no librashader.so in the Linux build ({bdir}; tools/librashader_linux.py builds it): "
                  f"{c.stderr.strip()[-300:]}")
-    glibc = glibc_floor(stage, ["xmen2", "librashader.so"])
-    readme = (f"\nLinux: needs glibc {glibc['glibc_floor'] or LINUX_GLIBC_MAX} or newer (Ubuntu 24.04, Debian 13 "
+    # both are for this processor (a library cached for the other one would only fail to load)
+    wrong = {n: m for n in ("xmen2", "librashader.so") if (m := elf_machine(stage / n)) != ar["machine"]}
+    if wrong:
+        sys.exit(f"{plat}: built for another processor (e_machine, {ar['machine']} wanted): {wrong}")
+    glibc = glibc_floor(stage, ["xmen2", "librashader.so"], ar["objdump"])
+    readme = (f"\nLinux: needs {ar['needs']}glibc {glibc['glibc_floor'] or LINUX_GLIBC_MAX} or newer (Ubuntu 24.04, Debian 13 "
                "and later) and SDL2 (Debian/Ubuntu: sudo apt install libsdl2-2.0-0).\n")
     package_readme(stage, "linux", a.playtest, readme)
     package_recomplauncher(stage)
@@ -1958,7 +1997,7 @@ def package_linux(a) -> dict:
     windows = {p.relative_to(stage).as_posix(): romscan.scan(p.read_bytes(), rom, index) for p in files}
     nwin = sum(len(v) for v in windows.values())
     # smoke, in WSL
-    out = BUILD / "package" / "linux-check"
+    out = BUILD / "package" / f"{plat}-check"
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -1966,32 +2005,39 @@ def package_linux(a) -> dict:
     data = bytearray(rom)
     data[0x200] ^= 0xFF
     bad.write_bytes(bytes(data))
-    x, rp = f"'{wsl_path(stage)}/xmen2'", f"'{wsl_path(common.ROM)}'"
+    x, rp = f"{ar['run']}'{wsl_path(stage)}/xmen2'", f"'{wsl_path(common.ROM)}'"
     s1 = wsl(f"SDL_AUDIODRIVER=dummy {x} {rp} --benchmark 600", timeout=600)
     s2 = wsl(f"SDL_AUDIODRIVER=dummy {x} '{wsl_path(bad)}' --benchmark 60", timeout=600)
     smoke = {"rom": {"exit": s1.returncode, "benchmark": "GENESISRECOMP_BENCHMARK" in s1.stdout},
              "wrong_rom": {"exit": s2.returncode, "refused": "SHA-1" in s2.stderr}}
-    # the TAS, as `trace --mode native` plays it
-    refs = harness.refs_dir()
-    script = out / "input.input"
-    frames = stepped_script(refs / "tas.input", refs / "tas-recomp-sync", script)
-    sync = out / "sync.csv"
-    t = wsl(f"cd '{wsl_path(out)}' && XMEN2_SYNC_CSV='{wsl_path(sync)}' SDL_AUDIODRIVER=dummy {x} {rp} "
-            f"--benchmark {frames} --input-script '{wsl_path(script)}'", timeout=7200)
-    (out / "runner.log").write_text(t.stderr, encoding="utf-8")
+    replays = None
+    if arch == "arm64":   # no phase criterion covers it: compared here, with the build P9 proves
+        import arm64_replay
+        replays = arm64_replay.compare(f'"{linux_native_build()}/XMen2Native"', x, out)
+        played, traced = {"replays": replays}, replays["ok"]
+    else:   # the TAS, as `trace --mode native` plays it
+        refs = harness.refs_dir()
+        script = out / "input.input"
+        frames = stepped_script(refs / "tas.input", refs / "tas-recomp-sync", script)
+        sync = out / "sync.csv"
+        t = wsl(f"cd '{wsl_path(out)}' && XMEN2_SYNC_CSV='{wsl_path(sync)}' SDL_AUDIODRIVER=dummy {x} {rp} "
+                f"--benchmark {frames} --input-script '{wsl_path(script)}'", timeout=7200)
+        (out / "runner.log").write_text(t.stderr, encoding="utf-8")
+        played = {"tas_sync": str(sync), "tas_frames": frames, "tas_exit": t.returncode}
+        traced = t.returncode == 0 and sync.is_file()
     o = wsl(f"{x} --options --json", timeout=120)
     opts = next((json.loads(l) for l in reversed(o.stdout.splitlines()) if l.startswith("{")), None)
     n = wsl(f"{x} --netplay --json", timeout=120)
     netplay = next((json.loads(l) for l in reversed(n.stdout.splitlines()) if l.startswith("{")), None)
     marked = any(p.name == "playtest.txt" for p in files)   # only a playtest build records by itself
     ok = (nwin == 0 and smoke["rom"]["exit"] == 0 and smoke["rom"]["benchmark"] and smoke["wrong_rom"]["exit"] == 2
-          and smoke["wrong_rom"]["refused"] and t.returncode == 0 and sync.is_file() and glibc["ok"]
+          and smoke["wrong_rom"]["refused"] and traced and glibc["ok"]
           and zip_modes["ok"] and marked == a.playtest)
-    return {"ok": ok, "platform": "linux", "playtest": a.playtest, "zip": str(zpath), "zip_modes": zip_modes, **{k: glibc[k] for k in
+    return {"ok": ok, "platform": plat, "playtest": a.playtest, "zip": str(zpath), "zip_modes": zip_modes, **{k: glibc[k] for k in
             ("glibc", "glibc_floor", "glibc_max", "build_glibc", "distro")},
             "files": [p.relative_to(stage).as_posix() for p in files], "rom_windows": nwin,
             "rom_window_hits": {k: v for k, v in windows.items() if v}, "smoke": smoke,
-            "tas_sync": str(sync), "tas_frames": frames, "tas_exit": t.returncode, "options": opts,
+            **played, "options": opts,
             "netplay": netplay if n.returncode == 0 else None}
 
 
@@ -2287,8 +2333,8 @@ def cmd_package(a) -> dict:
     import zipfile
     sys.path.insert(0, str(common.ROOT / "tools"))
     import romscan
-    if a.platform == "linux":
-        return package_linux(a)
+    if a.platform in ("linux", "linux-arm64"):
+        return package_linux(a, "arm64" if a.platform == "linux-arm64" else "x86_64")
     common.ensure_rom()
     b = cmd_build(argparse.Namespace(native=False, handc=False, json=True))
     exe = Path(b["native_exe"])
@@ -2480,13 +2526,15 @@ def main() -> int:
     p.add_argument("--keep-runner", action="store_true")
     p = sub.add_parser("package")
     p.add_argument("--json", action="store_true")
-    p.add_argument("--platform", default="windows", choices=["windows", "linux"])
+    p.add_argument("--platform", default="windows", choices=["windows", "linux", "linux-arm64"])
     p.add_argument("--playtest", action="store_true",
                    help="a playtest build: xmen2-playtest-<platform>.zip, which records every played run's inputs "
                         "(recordings/); never for a release")
     p = sub.add_parser("native-build")
     p.add_argument("--json", action="store_true")
     p.add_argument("--wsl", action="store_true", help="the Linux build in this machine's WSL")
+    p.add_argument("--arch", default="x86_64", choices=["x86_64", "arm64"],
+                   help="Linux: arm64 is cross-compiled (docs/NOTES.md \"Linux on ARM64\")")
     a = ap.parse_args()
     res = {"gen": cmd_gen, "build": cmd_build, "trace": cmd_trace, "trace-group": cmd_trace_group, "types": cmd_types,
            "handc": cmd_handc, "lint": cmd_lint, "verify": cmd_verify, "package": cmd_package,

@@ -115,6 +115,9 @@ game/runtime are one link: a file-local type goes in an anonymous namespace (two
 uv run tools/xmen2check.py package [--platform linux] --json   # P8/P9: the ROM-free zip, scanned (tools/romscan.py) and smoke-tested
 uv run tools/xmen2check.py native-build --json                 # XMen2Native alone (CMake XMEN2_NATIVE_ONLY): the Linux build
 uv run tools/xmen2check.py native-build --wsl --json           # that build in WSL (~/xmen2-native-build/<tree hash>), as P9 and Linux seats use it
+uv run tools/xmen2check.py package --platform linux-arm64 --json   # the Linux zip for 64-bit ARM, experimental: cross-compiled in
+#   the same distro, played under qemu-aarch64 and compared with the x86-64 build run by run (tools/arm64_replay.py OUT
+#   alone; NOTES "Linux on ARM64"). Not in phase.py: run it for a release, which it never holds up
 #   WSL distro Ubuntu-24.04 (XMEN2_WSL_DISTRO), so the zip runs on glibc 2.38+; package fails above 2.39 (NOTES "glibc floor")
 #   native-build configures a FRESH build dir for XMen2Native alone: a later full `build` or gate.py in that
 #   dir fails (MSB1009, no XMen2Recomp.vcxproj). Give the gate its own: XMEN2_BUILD=build-full. In a dir a
