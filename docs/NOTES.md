@@ -3608,8 +3608,8 @@ written is a model of the chip.
   both zips by `xmen2check.py package` (`package_recomplauncher`, which refuses a manifest whose
   `start.program` isn't in the package), adds its Easy Setup: the player picks the ROM there, it is
   marked verified when it matches `dumps` (size and CRC32 of the ROM with this repo's SHA-1), and
-  `xmen2.ini` is backed up as the game's save (the game has no saves of its own; the zips ship no
-  `xmen2.ini`, so updates keep it). Their schema has no check for a Genesis cartridge, so any file
+  `xmen2.ini` and, since 2027-01-01, the quick saves' `saves` folder are backed up as the game's saves (the zips ship
+  neither, so updates keep them). Their schema has no check for a Genesis cartridge, so any file
   is taken at setup and the game's own SHA-1 check refuses a wrong one at Play.
 - **Our launcher stays the front door (the user's ruling).** The manifest starts the program bare
   and writes the ROM through `config.game_path` = `rom/path` (their `profile.rs`: `Section/Key`,
@@ -3908,9 +3908,8 @@ How much runs at once came from fixed numbers: the threads less two, 24, 20, 8, 
   silent), host_sdl.cpp's keys. Off in online play (the netplay loop never calls plat_at_sync, and
   `rewind_init` leaves it off: rollback owns the state) and in every headless run unless
   `XMEN2_HOTKEYS` is set, so no trace, digest or presentation reference changes, and it is not an
-  option (it changes nothing the game does until a key is pressed; no `NP_VERSION` change). Slots
-  are in memory only: a state holds the game fiber's raw stack (state_place.cpp), so saves that
-  outlive the process need the fixed layout the harness's runner copies have; not done.
+  option (it changes nothing the game does until a key is pressed; no `NP_VERSION` change). The slots
+  outlive the program since 2027-01-01: "Quick saves on disk" below.
 - **The ring.** At every sync point the phase-7 savestate is taken (`state_save`, ~225 KB) and the
   ring keeps, per frame k, S_k -> S_(k-1): each section XORed with the newer one's (or whole when
   its length changed: the fiber's live stack), as (zero run, literal run) varints; the pads frame k
@@ -3981,6 +3980,58 @@ How much runs at once came from fixed numbers: the threads less two, 24, 20, 8, 
 - **Not checked.** A person pressing the keys and a real controller's trigger; how the rewind looks
   and sounds (silent or backwards) at a live, unlocked display; pacing=display during a rewind
   (the same clock base, unmeasured); a rewind across a high_fps or widescreen toggle; Linux played.
+
+## Quick saves on disk (2027-01-01)
+
+Every quick save is also written to `saves/slotN.x2save` beside the program (the user's app-data folder when that one can't
+be written), and any later run loads it: F7, or the launcher's Continue. Code: `platform/native/diskstate.cpp` (the file, the
+load), `game/runtime/disk_game.cpp` (the players' own records), `rewind.cpp` (the slots, the countdown).
+
+- **The problem.** A state's `fiber` section is the game's raw C stack: host addresses, good in one process only.
+- **The load makes the stack again.** Every stage's frame ends at one place, Level_FrameLoop's wait for the V-blank, under the
+  same callers, and none of them keeps anything in a local over it. So the machine goes back to power-on (a snapshot from before
+  the first tick), Game_ResetPlayers' end puts the saved scene in (`plat_new_game`, game/c/005C7C.c), and the game runs unseen to
+  the stage's first parked frame (`plat_frame_loop`, 1FA124.c), where the scene and the 68000's stack pointer must be the saved
+  ones. Then every other section comes from the file. No button is pressed: 2 unseen frames, about 5 ms.
+- **The file.** Named chunks with a version and a length, then a CRC-32; about 330 KB. No host address and no code. The
+  structs whose layout differs by compiler have a file form: the Z80's (`z80_disk.h`), `unsigned long` (`state_section_range_disk`),
+  the event lists' padding (zeroed). Besides the sections: the songs' classes and the music filter's channels (capture.cpp), the
+  inputs' recording so far, RetroAchievements' progress.
+- **Changing a saved struct:** a state chunk's bytes are never converted from an older version. `diskstatecheck.py --format` compares a
+  fixed save with `docs/savefile.json` and says when a chunk's version (`k_versions`) must go up. Players' files of the version
+  before then take the next way.
+- **The other way in: the stage's opening** (`DISK_START`), for a file of another version and for one with no exact place (a
+  briefing, a player select, a stage still loading). The `start` chunk holds (number, value) pairs: the scene, the stage a death's player
+  select returns to, each player's character, health and lives, the number of players, the progress flags. Values the game can't have are
+  made ones it can.
+- **While paused or fading** the file holds the stage's last played frame (`keep_place`, one state copy a frame); the slot in
+  memory still has the paused one.
+- **The view and the players** belong to the save: the number of players and the 16:9 view's shape are in the `platform` section. A
+  game loaded from an earlier run's file keeps its shape to the end of that screen (the planes are filled for it), then takes the
+  player's own (`ws_view_from_save`), except a `-gameplay` view, which is the game's. Cheats and tweaks are the player's current ones.
+- **A file from outside is checked** (`state_section_check`, the sound machines' own loaders): the arena's tags, each index and count
+  the code uses without a bound of its own. Anything that fails leaves the running game as it was.
+- **When a save is refused:** outside a game (the logo, the title, an attract demo, the ending): YOU CAN ONLY SAVE DURING A GAME, the slot
+  and its file left as they were. Notes say what happened, why, and what it means for the player.
+- **Continue counts down** ("Resuming in...", `host_countdown`): the load, one silent frame for its picture, then that picture held for
+  180 more (`[rewind] countdown = 3`), dimmed to half. Held pictures run and log nothing and are counted, not timed, so Android's menu
+  stops it too. Not for F7, nor for a stage started over. `--continue [N]` does what the launcher's button does.
+- **The recording** of the inputs goes with a slot, so a crash report or a `--record-inputs` file made after a load is still the whole game
+  from power-on. When it can't be (a stage started over, other game options than it was recorded with) the file carries a `# no-replay` line,
+  and `capture.py` and the crash report say so.
+- **Check:** `uv run tools/diskstatecheck.py` (modes in its header). A game saved in one process and loaded in another has, on every
+  later frame, the memory, digest, picture and sound of the run that was never stopped.
+  - The whole TAS, loaded at 8 places: 255,720 frames equal. Every stage (`--levels`): 46 loads, 81,360 frames. Two and four players, 16:9 and the
+    cartridge's sound (the default run): 11 loads, 28,584 frames.
+  - One file everywhere: Windows, Linux x86-64, Linux ARM64 (a cross build under qemu) and Android (the arm64 program in an emulator) write the same
+    bytes for 5 saves each, and each loads Windows' files and Windows theirs, 1,500 frames equal after each.
+  - Controls: each of the 10 sections left out of the load (`XMEN2_DISK_SKIP`) is caught. 120 damaged files: no crash.
+  - Online play is as it was: v1.11.0's program and this one in one session (2 seats, either as host; 4 seats) over a lossy link, 0 rows of
+    the digests differ. The state's new variables are in no digest.
+  - Not tried: a real phone or handheld.
+- **Found while checking:** the sound's WAVs are too big to compare run by run (100 MB each) and their length isn't a round number of samples a
+  frame: `XMEN2_SOUND_ROWS=FILE` writes a hash a frame instead. A rewind doesn't roll back the music filter's memory of each channel
+  (capture.cpp): a save after a rewind differs from one before it there, and only there.
 
 ## Achievements: RetroAchievements in casual mode (2026-12-08)
 
@@ -4090,7 +4141,7 @@ login, nothing matched; the User-Agent named as close to the repository as possi
   Now `XMEN2_RA_LAYOUT_PLANT=1` (achievements.cpp reads the 68000's own order, A, not A^1) is run by achievecheck:
   of 8001-8004 exactly 8003 unlocks, at 4,529, and the three layout checks fail on that run. And a run with no
   achievements at all dumps the exporter's RAM image (`XMEN2_SYNC_DUMP=4528,4529`): $FFC5A8 is 00 00 at sync 4,528
-  and 00 05 at 4,529, sync N being runner frame N (the sync rows). Now 29 checks, all passing, ~2 min. The whole
+  and 00 05 at 4,529, sync N being runner frame N (the sync rows). Now 32 checks, all passing, ~2 min. The whole
   tool with the plant set (its headless runs) fails: 8001 and 8002 missing, 8003 unlocked, 8004 never. The plant is
   a test switch only: unlike the online ones it isn't tied to `XMEN2_RA_FAKE`, so never set it in a signed-in run.
 

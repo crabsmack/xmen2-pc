@@ -40,12 +40,14 @@
 
 namespace {
 
-struct Range { void *p; size_t n; };
+struct Range { void *p; size_t n; size_t disk; };   /* disk: its bytes in a file (state_section_range_disk) */
 struct Section {
     std::string name;
     std::vector<Range> ranges;
     StateSaveFn save = nullptr;   /* custom (instead of the ranges) */
     StateLoadFn load = nullptr;
+    StateCheckFn check = nullptr;
+    StateDiskFn disk = nullptr;
 };
 
 /* never destroyed: the counters' report runs at exit (atexit), after function-local statics made
@@ -72,7 +74,8 @@ Section &section(const char *name)
 {
     for (Section &s : sections())
         if (s.name == name) return s;
-    sections().push_back(Section{ name, {}, nullptr, nullptr });
+    sections().emplace_back();
+    sections().back().name = name;
     return sections().back();
 }
 
@@ -82,8 +85,15 @@ static std::vector<size_t> s_last_spans;   /* each section's size in the last sn
 
 extern "C" void state_section_range(const char *name, void *p, size_t n)
 {
-    section(name).ranges.push_back(Range{ p, n });
+    section(name).ranges.push_back(Range{ p, n, n });
 }
+
+extern "C" void state_section_range_disk(const char *name, void *p, size_t n, size_t disk)
+{
+    section(name).ranges.push_back(Range{ p, n, disk });
+}
+
+extern "C" void state_section_check(const char *name, StateCheckFn check) { section(name).check = check; }
 
 extern "C" void state_section_custom(const char *name, StateSaveFn save, StateLoadFn load)
 {
@@ -92,7 +102,7 @@ extern "C" void state_section_custom(const char *name, StateSaveFn save, StateLo
     s.load = load;
 }
 
-extern "C" void state_counters(void *p, size_t n) { counters().push_back(Range{ p, n }); }
+extern "C" void state_counters(void *p, size_t n) { counters().push_back(Range{ p, n, n }); }
 
 extern "C" void state_after_load(void (*fn)(void)) { after_load().push_back(fn); }
 
@@ -153,6 +163,61 @@ void state_load(const Snapshot &snap, const char *skip)
     size_t cn = 0;
     for (const Range &r : counters()) { memcpy(r.p, snap.counters.data() + cn, r.n); cn += r.n; }
     for (auto fn : after_load()) fn();
+}
+
+/* ---- a section in a file (diskstate.cpp) -------------------------------------------------------- */
+
+void state_section_disk(const char *name, StateDiskFn fn) { section(name).disk = fn; }
+
+/* A custom section's own converter; a section of ranges, each at its width in a file (little-endian: the low
+   bytes; zeros above them coming back) */
+bool state_section_convert(const char *name, std::vector<uint8_t> &v, bool to_file)
+{
+    for (const Section &s : sections()) {
+        if (s.name != name) continue;
+        if (s.disk) return s.disk(v, to_file);
+        if (s.save) return true;
+        size_t want = 0, at = 0;
+        for (const Range &r : s.ranges) want += to_file ? r.n : r.disk;
+        if (v.size() != want) return false;
+        std::vector<uint8_t> o;
+        o.reserve(v.size() + 64);
+        for (const Range &r : s.ranges) {
+            const size_t from = to_file ? r.n : r.disk, to = to_file ? r.disk : r.n;
+            o.insert(o.end(), v.begin() + (long)at, v.begin() + (long)(at + (from < to ? from : to)));
+            if (to > from) o.insert(o.end(), to - from, 0);
+            at += from;
+        }
+        v.swap(o);
+        return true;
+    }
+    return false;
+}
+
+bool state_section_ok(const char *name, const uint8_t *p, size_t n)
+{
+    for (const Section &s : sections())
+        if (s.name == name) return !s.check || s.check(p, n);
+    return false;
+}
+
+/* where a section of ranges has variable v in its bytes (a check reads it there); null: not in it */
+const uint8_t *state_section_at(const char *name, const void *v, const uint8_t *src)
+{
+    for (const Section &s : sections())
+        if (s.name == name)
+            for (const Range &r : s.ranges) {
+                if (r.p == v) return src;
+                src += r.n;
+            }
+    return nullptr;
+}
+
+bool state_section_try(const char *name, const uint8_t *p, size_t n)
+{
+    for (const Section &s : sections())
+        if (s.name == name) return !s.load || s.load(p, n);
+    return false;
 }
 
 /* --branch-plan (main.cpp): a branch's own saves are not the run's, so they leave the reported sizes */

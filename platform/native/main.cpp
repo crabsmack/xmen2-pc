@@ -50,6 +50,7 @@
 
 #include "achievements.h"
 #include "diag.h"
+#include "diskstate.h"
 #include "host_sdl.h"
 #include "native.h"
 #include "room.h"
@@ -309,7 +310,7 @@ static std::vector<std::string> s_np_rows, s_np_digests;
    picture than the run's own unflipped rows (present.cpp); the run goes on to its --frames. */
 static uint64_t s_flip, s_scan_lo, s_scan_hi, s_scan_len, s_scan_flip;
 static FILE *s_scan_out;
-static bool quiet(void) { return s_probe_pass == 1 || s_np_quiet || s_scan_flip; }
+static bool quiet(void) { return s_probe_pass == 1 || s_np_quiet || s_scan_flip || diskstate_booting(); }
 
 /* --branch-plan FILE (headless traces of runs that start with this run's input; the plan's
    lines `AT TOTAL DIR SCRIPT`): when runner frame AT is done, the run is saved and branches:
@@ -340,6 +341,7 @@ static std::string s_loaded_json;
 
 extern "C" void plat_sync_row(uint64_t sync, uint64_t frame)
 {
+    if (diskstate_booting()) return;   /* a saved game's load, played unseen to its place */
     s_sync_rows = sync;
     players_sync_row();   /* phase 7: the mp counters */
     if (xm_ram_peek8(0xC942)) {   /* g_InLevelLoop: a pass of Level_FrameLoop / PlayerSelect_Run */
@@ -470,10 +472,10 @@ static void report_counters_to(FILE *out)
     /* no dispatch, no interpreter, no stand-ins: the native runner has no 68000 code to miss */
     fprintf(out, "[xmen2] counters {\"dispatch_misses\": 0, \"interp_instructions\": 0, \"stub_hits\": 0, "
                  "\"sync_points\": %llu, \"a7_min\": null, \"stack_low\": %u, \"exported\": %s, \"memory\": %s, "
-                 "\"options\": %s, \"enhance\": %s, \"state\": %s, \"session\": %s, \"mp\": %s, \"sound\": %s, \"rewind\": %s%s}\n",
+                 "\"options\": %s, \"enhance\": %s, \"state\": %s, \"session\": %s, \"mp\": %s, \"sound\": %s, \"rewind\": %s, \"disk\": %s%s}\n",
             (unsigned long long)s_sync_rows, (unsigned)(s_stack_low & 0xFFFFFFu), exported, memory,
             options_effective_json().c_str(), enhance, state.c_str(), machine_session() ? "true" : "false",
-            players_counters_json().c_str(), sound_counters_json().c_str(), rewind_counters_json().c_str(), host.c_str());
+            players_counters_json().c_str(), sound_counters_json().c_str(), rewind_counters_json().c_str(), diskstate_json().c_str(), host.c_str());
     fflush(out);
 }
 
@@ -646,6 +648,11 @@ void main_frame_pads(uint16_t pads[4]) { memcpy(pads, s_frame_pads, sizeof s_fra
 extern "C" void plat_frame_begin(uint64_t frame)
 {
     uint16_t pad[4] = { 0, 0, 0, 0 };
+    if (diskstate_booting()) {   /* nobody plays there: no button, and none recorded */
+        g_machine.bus.pad[0] = g_machine.bus.pad[1] = 0;
+        g_pad34[0] = g_pad34[1] = 0;
+        return;
+    }
     if (s_np_pads) memcpy(pad, s_np_pad, sizeof pad);
     else if (rewind_pads(pad)) {   /* a rewind step: the frame's own pads again (the keys still read) */
         if (s_interactive) {
@@ -722,6 +729,7 @@ namespace xm { [[noreturn]] void fatal(const char *fmt, ...); }   /* native_rt.c
 
 extern "C" void plat_frame_end(uint64_t frame)
 {
+    if (diskstate_booting()) return;
     xm_crash_test(frame);   /* XMEN2_CRASH_FRAME */
     static const char *stop = getenv("XMEN2_STOP_FRAME");   /* the port's own fatal error, on purpose (crash_report.cpp) */
     if (stop && *stop && frame == strtoull(stop, nullptr, 10)) xm::fatal("XMEN2_STOP_FRAME=%s: stopping on purpose", stop);
@@ -1194,6 +1202,7 @@ int main(int argc, char **argv)
     const char *rom = nullptr, *script = nullptr, *present_log = nullptr, *digest = nullptr, *probe_out = ".", *game_rows = nullptr;
     const char *plan = nullptr, *hash_out = nullptr, *states = nullptr, *state_in = nullptr;
     bool session = false, audio_hash = false, no_render = false, no_pixels = false, scan_first = false;
+    int go_on = -1;   /* --continue [N], the launcher's Continue: the quick save slot to go on from, 0 = the newest */
     int launcher = -1;   /* --launcher 1, --no-launcher 0, else xmen2.ini's [launcher] show */
     uint64_t seed = 0;
     xm_install_crash_trace();   /* a host exception prints where and the stack (crash_win.cpp) */
@@ -1242,6 +1251,8 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--probe-out") && i + 1 < argc) probe_out = argv[++i];
         else if (!strcmp(argv[i], "--state-skip") && i + 1 < argc) s_state_skip = argv[++i];
+        else if (!strcmp(argv[i], "--continue"))   /* a quick save on disk; N 1-4, alone the newest */
+            go_on = i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '4' && !argv[i + 1][1] ? atoi(argv[++i]) : 0;
         else if (!strcmp(argv[i], "--launcher")) launcher = 1;      /* launcher.cpp: show it, whatever xmen2.ini says */
         else if (!strcmp(argv[i], "--no-launcher")) launcher = 0;   /* ... or not, this once */
         else if (netplay_arg(argc, argv, &i)) {}   /* --netplay ... (netplay.cpp) */
@@ -1267,7 +1278,7 @@ int main(int argc, char **argv)
        command line (a double-click), unless xmen2.ini says not to; --launcher always (not headless). It
        hands back the ROM and online play's --netplay arguments; the options it set are applied already. */
     if (launcher < 0)
-        launcher = !rom && !netplay_enabled() && !script && options_ini_get("launcher", "show", "1") != "0";
+        launcher = !rom && !netplay_enabled() && !script && go_on < 0 && options_ini_get("launcher", "show", "1") != "0";
 #ifdef __ANDROID__
     if (!launcher && !rom && find_rom(false).empty()) launcher = 1;   /* nothing to play yet: the launcher asks */
 #endif
@@ -1278,10 +1289,11 @@ int main(int argc, char **argv)
             std::string args;
             for (const std::string &a : lp.netplay) args += (args.empty() ? "\"" : ", \"") + a + "\"";
             options_set_played();   /* the options as the played game will take them (full_rate_2p=auto: on) */
-            printf("[launcher] plan {\"rom\": \"%s\", \"netplay\": [%s], \"options\": %s}\n", lp.rom.c_str(), args.c_str(),
-                   options_effective_json().c_str());
+            printf("[launcher] plan {\"rom\": \"%s\", \"netplay\": [%s], \"continue\": %d, \"options\": %s}\n", lp.rom.c_str(), args.c_str(),
+                   lp.slot, options_effective_json().c_str());
             return 0;
         }
+        if (lp.slot) go_on = lp.slot;
         found = lp.rom;
         rom = found.c_str();
         static std::vector<char *> av;
@@ -1464,6 +1476,9 @@ int main(int argc, char **argv)
         at_sync_work(s_sync_rows);
         machine_loop();
     }
-    machine_run();   /* never returns: the game ends the process (the benchmark, a quit, a fatal) */
+    machine_start();
+    rewind_disk_init();   /* the quick saves' files: the slots they fill, the machine as switched on */
+    if (go_on >= 0) rewind_continue(go_on);
+    machine_loop();   /* never returns: the game ends the process (the benchmark, a quit, a fatal) */
     return 4;
 }

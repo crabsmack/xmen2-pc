@@ -14,7 +14,8 @@ work RAM):
                        and load inside those frames (XMEN2_HOTKEYS): the progress goes back with the state
 
   8005  1=1.300.       always, 300 hits                    unlocks a few hundred frames in (the control
-                       for the warning entry: the same condition at an ordinary id)
+                       for the warning entry: the same condition at an ordinary id), also when another run
+                       of the program loads a save made on the way from disk (XMEN2_SAVE_DIR)
   101000001            RetroAchievements' "Warning: Unknown Emulator" entry, as real sets carry it (1=1.300.):
                        rc_client raises its trigger event but never awards it; the runner logs `set warning`
                        and never announces or counts it
@@ -348,6 +349,15 @@ def main() -> int:
     rw = f"{LOAD_STEP}:rewind2"
     rewound = run(out / "rewind", script, a.frames, {"XMEN2_HOTKEYS": rw})
     rw_control = run(out / "rewind-norestore", script, a.frames, {"XMEN2_HOTKEYS": rw, "XMEN2_RA_SKIP_RESTORE": "1"})
+    # a quick save kept on disk (8005 at about 200 of its 300 hits), loaded by another run of the program: once its set
+    # is there, and at its frame 2, before that (the progress waits for the set: a few frames' hits are missed)
+    disk = {"XMEN2_SAVE_DIR": str(out / "disk-saves"), "XMEN2_HOTKEYS": "200:save"}
+    shutil.rmtree(out / "disk-saves", ignore_errors=True)
+    run(out / "disk-save", script, 202, disk)
+    disk["XMEN2_HOTKEYS"] = "30:load"
+    disked = run(out / "disk-load", script, 700, disk)
+    disk_control = run(out / "disk-norestore", script, 700, {**disk, "XMEN2_RA_SKIP_RESTORE": "1"})
+    disk_early = run(out / "disk-early", script, 700, {**disk, "XMEN2_HOTKEYS": "2:load"})
     # the badge in the unlock's notice, drawn into the capture (XMEN2_CAPTURE_NOTICES), and its control without one
     first = lambda r, i: (r["unlocks"].get(i) or [None])[0]   # noqa: E731
     bframes = (first(plain, 8001) or FRAME) + BADGE_TAIL
@@ -375,6 +385,9 @@ def main() -> int:
         "save/load: 8004 at the plain run's frame": first(saved, 8004) == first(plain, 8004),
         "save/load: 8001 once": len(saved["unlocks"].get(8001, [])) == 1,
         "control (no restore): 8004 elsewhere": first(control, 8004) not in (None, first(plain, 8004)),
+        "saved to disk, loaded by another run: 8005 at the plain run's frame": first(disked, 8005) == first(plain, 8005) is not None,
+        "... before its set was there: 8005 within 10 frames of it": 0 <= (first(disk_early, 8005) or 0) - (first(plain, 8005) or 9999) <= 10,
+        "its control (no restore): 8005 over 100 frames later": (first(disk_control, 8005) or 0) > (first(plain, 8005) or 9999) + 100,
         "rewind: 8004 at the plain run's frame": first(rewound, 8004) == first(plain, 8004),
         "rewind control (no restore): 8004 elsewhere": first(rw_control, 8004) not in (None, first(plain, 8004)),
         "awards casual (h=0)": plain["awards_casual"] and saved["awards_casual"],

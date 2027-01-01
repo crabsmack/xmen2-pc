@@ -72,7 +72,14 @@ F5 saves the game, F7 loads it, and F6 picks the slot (1-4) the two use. Hold Ba
 controller's left trigger, to rewind: the game goes back a frame at a time, as it was, for up to a
 minute; let go to play on from there. The Controls page sets which inputs rewind ("Rewind (hold)").
 
-Quick saves last until the game quits: nothing is written to disk. Neither works in online play.
+The four slots stay when the game closes: **Continue** on the launcher's Play page lists them, and F7 loads
+them in any later game. Continue shows the saved moment and counts down 3, 2, 1 before the game goes on. A
+continued game keeps the number of players it was saved with. The saves are in the `saves` folder beside the
+program (if that folder can't be written, in `%LOCALAPPDATA%\xmen2-pc`; Linux: `~/.local/state/xmen2-pc`): copy it
+along when you move to a new version. A save from a version that keeps the game's state differently starts its
+stage over, with your characters and lives. Saving works during a game, not at the title or in the demos.
+Neither quick saves nor rewind work in online play.
+
 The rewind keeps the last 60 seconds by default (a few MB); set the length in `xmen2.ini` (0 turns
 it off, up to 3600). While it rewinds, the game's sound plays backwards by default; `sound = silent`
 mutes it instead:
@@ -81,6 +88,7 @@ mutes it instead:
 [rewind]
 seconds = 60
 sound = reversed
+countdown = 3      ; seconds before Continue starts the game, 0-9 (0 = none)
 ```
 
 ## Achievements

@@ -208,6 +208,20 @@ press play
     check("RecompLauncher's [rom] path", ok and ok2, f"new file: plan rom {plan and plan['rom']}; changed in place: "
           f"{plan2 and plan2['rom']}" + ("" if ok and ok2 else f"\n{r.stderr[-400:]}\n{ini}"))
 
+    # 7a'. Continue (diskstate.cpp): two saves made by the game itself, listed (the shot) and one picked: the plan's slot
+    d = out / "continue"
+    d.mkdir(parents=True)
+    env = {**os.environ, "SDL_AUDIODRIVER": "dummy", "SDL_VIDEODRIVER": "dummy", "XMEN2_SAVE_DIR": str(d / "saves"), "XMEN2_NO_MESSAGEBOX": "1",
+           "XMEN2_HOTKEYS": "200:slot1,200:save,300:slot3,300:save"}
+    (d / "idle.input").write_text("PADS 0 0\nWAIT 400\n")
+    w = subprocess.run([str(exe), rom, "--benchmark", "320", "--session", "1", "--input-script", str(d / "idle.input")], capture_output=True, text=True,
+                       env=env, timeout=120)
+    r, plan, ini = run_case(exe, d, f"rom {rom}\nwait sleep 0.2\nshot {shots / '12_continue.bmp'}\npress continue 3\n", [])
+    r2, plan2, _ = run_case(exe, d, "press play\n", [])
+    got = (len(list((d / "saves").glob("*.x2save"))), plan and plan["continue"], plan2 and plan2["continue"])
+    check("Continue", w.returncode == 0 and got == (2, 3, 0) and not plan["netplay"], f"files, Continue's slot, PLAY's: {got}"
+          + ("" if got == (2, 3, 0) else f"\n{w.stderr[-300:]}\n{r.stderr[-400:]}"))
+
     # 7b. the Controls page (controls.cpp): a virtual controller's stick press caught for player 1's Z, player 2
     # on W A S D (A S D move from player 1's X Y Z), a second key, player 3 with no controller, a dead zone; all
     # in xmen2.ini, and read back by the next start unchanged

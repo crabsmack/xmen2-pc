@@ -245,6 +245,21 @@ extern "C" void xm_native_mem_init(void)
    RAM in its native storage, the store tags that say how each byte is held, the stack region's mark,
    d0 of stored-pointer calls, and which C function runs: a snapshot's own, since the game waits inside
    one (VDP_WaitVBlank's caller) and goes on in it after a load. */
+/* a saved file's arena (diskstate.cpp): the tags only whole units, within the RAM */
+static int arena_check(const uint8_t *src, size_t len)
+{
+    if (len < 0x20000u) return 0;
+    const uint8_t *t = src + 0x10000u;
+    for (uint32_t off = 0; off < 0x10000u;) {
+        if (!t[off]) { off++; continue; }
+        uint32_t w = t[off] >> 4;
+        if ((w != 2 && w != 4) || off + w > 0x10000u) return 0;
+        for (uint32_t k = 0; k < w; k++) if (t[off + k] != (w << 4 | k)) return 0;
+        off += w;
+    }
+    return 1;
+}
+
 extern "C" void xm_mem_state_init(void)
 {
     state_section_range("arena", xm_arena, 0x10000);
@@ -255,4 +270,5 @@ extern "C" void xm_mem_state_init(void)
     /* phase 7 R5: players 3-4's region (the part xmen2_players34.h lays out: XM_REGION_USED) */
     extern uint8_t xm_region[0x10000];
     state_section_range("players34", xm_region, 0x2000);
+    state_section_check("arena", arena_check);
 }

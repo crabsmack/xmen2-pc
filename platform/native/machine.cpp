@@ -38,6 +38,7 @@ extern "C" {
 #include "sample_retime.h"
 #include "state.h"
 #include "state_place.h"
+#include "z80_disk.h"
 
 GenesisMachine g_machine;
 extern "C" unsigned long g_snd_frame;   /* the sound's frame number (chip_trace.c; genesis_vdp.c, mixer.c read it) */
@@ -914,6 +915,12 @@ static void sprite_limits(void)
 
 extern "C" void xm_crash_test_game(uint64_t frame);   /* game/runtime/crash_win.cpp */
 
+/* Level_FrameLoop is waiting at a frame's end (game/c/1FA124.c): where a saved game can be picked up */
+static int s_frame_loop;
+extern "C" void plat_frame_loop(int parked) { s_frame_loop = parked; }
+extern "C" int machine_frame_loop(void) { return s_frame_loop; }
+extern "C" uint32_t machine_stack_mark(void) { return xm_frame_mark(); }
+
 extern "C" void plat_sync_point(void)
 {
     if (s_depth) return;
@@ -1153,6 +1160,73 @@ static int sound_load(const uint8_t *src, size_t len)
     return i == end;
 }
 
+/* ---- these sections in a saved file (diskstate.cpp, NOTES "Quick saves on disk") ---- */
+
+static int gm_check(const uint8_t *src, size_t len)
+{
+    if (len != sizeof g_machine) return 0;
+    static GenesisMachine m;
+    memcpy((void *)&m, src, sizeof m);
+    const GenesisBus &a = m.bus, &b = g_machine.bus;   /* the cartridge's save RAM: none, as this ROM's header says */
+    return a.z80_bank <= 0x1FFu && m.vdp.code < 0x40u && a.sram_base == b.sram_base && a.sram_end == b.sram_end &&
+           a.sram_size == b.sram_size && a.sram_present == b.sram_present && a.sram_enabled == b.sram_enabled;
+}
+
+static bool gm_disk(std::vector<uint8_t> &v, bool to)
+{
+    const size_t n = sizeof(GenesisMachine);
+    return v.size() == (to ? n : n - sizeof(z80) + Z80_DISK) && z80_disk(v, offsetof(GenesisMachine, z80), to);
+}
+
+static int platform_check(const uint8_t *src, size_t len)
+{
+    (void)len;   /* state_section_convert had its length */
+    auto get = [&](const auto &v) {
+        std::remove_const_t<std::remove_reference_t<decltype(v)>> x = v;
+        const uint8_t *p = state_section_at("platform", &v, src);
+        if (!p) machine_fatal("platform_check: a variable that is not in the section");
+        memcpy(&x, p, sizeof x);
+        return x;
+    };
+    const int fifo = get(s_fifo_idx), dma = get(s_dma_type), z = get(s_zstate), players = get(g_opt.players);
+    const int32_t cached = get(s_cached_write);
+    return fifo >= 0 && fifo < 4 && dma >= 0 && dma < 4 && z >= 0 && z < 4 && get(s_depth) == 0 && get(s_dma_length) <= 0x20000u &&
+           cached >= -1 && cached <= 0xFFFF && get(s_psg_latch) < 8 && get(s_frame_loop) == 1 && players >= 2 && players <= 4 &&
+           ws_state_check(src) && players_state_check(src);
+}
+
+/* an AudioEvent's two bytes of padding and a ChipEv's: zero in a file (they are whatever was there) */
+static bool events_scrub(uint8_t *p, size_t left, size_t *used)
+{
+    static_assert(sizeof(AudioEvent) == 8 && offsetof(AudioEvent, value) == 5 && sizeof(ChipEv) == 8 && offsetof(ChipEv, v) == 5, "one shape");
+    uint32_t n;
+    if (left < 4) return false;
+    memcpy(&n, p, 4);
+    if (n > (left - 4) / 8) return false;
+    for (uint32_t i = 0; i < n; i++) p[4 + 8 * (size_t)i + 6] = p[4 + 8 * (size_t)i + 7] = 0;
+    *used = 4 + 8 * (size_t)n;
+    return true;
+}
+extern "C" int chip_events_scrub(uint8_t *p, size_t left, size_t *used) { return events_scrub(p, left, used); }
+
+static bool sound_disk(std::vector<uint8_t> &v, bool to)
+{
+    if (!to || v.empty()) return true;   /* its loader checks the rest */
+    size_t at = 0;
+    for (int k = 0; k < 4; k++) {
+        uint32_t n;
+        size_t used;
+        if (v.size() - at < 4) return false;
+        memcpy(&n, v.data() + at, 4);
+        at += 4;
+        if (v.size() - at < n) return false;
+        if (k == 2 && !events_scrub(v.data() + at, n, &used)) return false;
+        if (k == 3 && (n < sizeof(DacRetime) || !events_scrub(v.data() + at + sizeof(DacRetime), n - sizeof(DacRetime), &used))) return false;
+        at += n;
+    }
+    return at == v.size();
+}
+
 static void machine_after_load(void)
 {
     for (unsigned c = 0; c < GVDP_CRAM_ENTRIES; c++) colour_cb(nullptr, c, g_machine.vdp.cram[c]);
@@ -1181,9 +1255,15 @@ extern "C" void machine_state_init(void)
     STATE_VAR("platform", s_io_reg); STATE_VAR("platform", s_pad_state); STATE_VAR("platform", s_pad_counter);
     STATE_VAR("platform", s_pad_timeout);
     STATE_VAR("platform", s_sr); STATE_VAR("platform", s_depth);
-    STATE_VAR("platform", s_frame_no); STATE_VAR("platform", s_sync_no); STATE_VAR("platform", g_snd_frame);
+    STATE_VAR("platform", s_frame_no); STATE_VAR("platform", s_sync_no);
+    state_section_range_disk("platform", &g_snd_frame, sizeof g_snd_frame, 4);   /* an unsigned long */
+    STATE_VAR("platform", s_frame_loop); STATE_VAR("platform", s_seed);
     ws_state_init();                                       /* widescreen's screen state: "platform" too */
     state_section_custom("sound", sound_save, sound_load);
+    state_section_check("machine", gm_check);
+    state_section_disk("machine", gm_disk);
+    state_section_check("platform", platform_check);
+    state_section_disk("sound", sound_disk);
     state_counters(&s_frame_tick_waits, sizeof s_frame_tick_waits);
     state_after_load(machine_after_load);
 }

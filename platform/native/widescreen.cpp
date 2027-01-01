@@ -20,6 +20,7 @@
 extern "C" {
 #include "video/genesis_machine.h"
 }
+#include "diskstate.h"
 #include "native.h"
 #include "state.h"
 
@@ -665,6 +666,7 @@ int ws_render_shift(void) { return s_shift; }
    a rollback's load puts back the seat's latest one (ws_after_load), which stays until the view is
    what it asks, so a replay that crosses the screen change again makes the change again. */
 static int s_pending = -1, s_pending_idx, s_pending_cerebro, s_renderer_wide;
+static int s_pending_margin;   /* ... and its shape, when it isn't the one the run has (an earlier run's save: ws_view_from_save) */
 static int s_seat_pending = -1, s_seat_idx, s_seat_cerebro;   /* online: the request, outside the snapshot */
 
 static bool view_is_seats(void) { return netplay_enabled() && !g_opt.widescreen_gameplay; }
@@ -685,6 +687,8 @@ extern "C" void ws_frame_setup(void)
 {
     if (s_pending >= 0 && (s16at(0xFFCC64) != s_pending_idx || s_cerebro != s_pending_cerebro)) {
         if (!view_is_seats()) {
+            if (s_pending_margin) g_opt.ws_margin = s_pending_margin;
+            s_pending_margin = 0;
             options_set_widescreen(s_pending);
             s_pending = -1;
             s_cache_idx = -1000;
@@ -748,7 +752,7 @@ void ws_checks(int on)
 extern "C" void ws_frame_check(void)
 {
     if (s_nspr || s_shifted) unshift_vram();
-    if (!g_opt.widescreen) return;
+    if (!g_opt.widescreen || diskstate_booting()) return;
     note_screen();
     if (!m8(0xFFC942) || m8(0xFFC7FE)) return;
     s_gameplay_frames++;
@@ -790,10 +794,41 @@ static void ws_after_load(void)
                                         (unsigned long long)machine_frame_no(), g_opt.widescreen, s_pending, s_pending_idx, s16at(0xFFCC64));
 }
 
+WsView ws_view_wanted(void)
+{
+    return { ws_wanted(), s_pending >= 0 && s_pending_margin ? s_pending_margin : g_opt.ws_margin };
+}
+
+/* A game an earlier run saved has just been loaded (diskstate.cpp): its picture keeps the shape it was saved with to
+   the end of this screen, as the streamer filled the planes for that one; then it is this player's (`mine`, from
+   before the load). With a -gameplay view the save's stays: that view is the game's. */
+void ws_view_from_save(const WsView &mine)
+{
+    s_cache_idx = -1000;
+    if (g_opt.widescreen_gameplay) return;
+    const int margin = mine.on ? mine.margin : g_opt.ws_margin;
+    if (mine.on == g_opt.widescreen && margin == g_opt.ws_margin) { s_pending = -1; s_pending_margin = 0; return; }
+    s_pending = mine.on;
+    s_pending_margin = margin;
+    s_pending_idx = s16at(0xFFCC64);
+    s_pending_cerebro = s_cerebro;
+}
+
+int ws_state_check(const uint8_t *src)
+{
+    auto get = [&](const int &v) { int x; memcpy(&x, state_section_at("platform", &v, src), sizeof x); return x; };
+    auto shape = [](int m) { return m >= 0 && m <= 96 && m % 8 == 0; };
+    const int on = get(g_opt.widescreen), game = get(g_opt.widescreen_gameplay), want = get(s_pending);
+    return on >= 0 && on <= 1 && game >= 0 && game <= 1 && want >= -1 && want <= 1 && shape(get(g_opt.ws_margin)) && shape(get(s_pending_margin));
+}
+
 void ws_state_init(void)
 {
     STATE_VAR("platform", s_cerebro);
     STATE_VAR("platform", g_opt.widescreen);
+    /* constant in a run but for an earlier run's save with others, loaded: what its game goes on with */
+    STATE_VAR("platform", g_opt.ws_margin); STATE_VAR("platform", g_opt.widescreen_gameplay); STATE_VAR("platform", g_opt.players);
+    STATE_VAR("platform", s_pending_margin);
     STATE_VAR("platform", s_pending); STATE_VAR("platform", s_pending_idx); STATE_VAR("platform", s_pending_cerebro);
     state_counters(&s_gameplay_frames, sizeof s_gameplay_frames);
     state_counters(&s_terrain_checks, sizeof s_terrain_checks);

@@ -15,5 +15,5 @@
   "config": [
     { "id": "main", "format": "ini", "file": [{ "path": "{install}/xmen2.ini" }], "game_path": "rom/path" }
   ],
-  "saves": ["{install}/xmen2.ini"]
+  "saves": ["{install}/xmen2.ini", "{install}/saves"]
 }

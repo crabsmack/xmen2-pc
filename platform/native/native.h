@@ -50,6 +50,7 @@ bool        options_ini_write(const char *section, const std::vector<std::pair<s
 struct LaunchPlan {
     std::string rom;                     /* the ROM to play (checked) */
     std::vector<std::string> netplay;    /* --netplay ... arguments, empty for a game on this PC */
+    int slot = 0;                        /* Continue: the quick save slot to go on from, 0: a new game */
 };
 bool        launcher_run(const std::string &rom, LaunchPlan *plan);   /* false: the player quit */
 /* the launcher's look for the Android app's in-game menu (host_sdl.cpp menu_open) */
@@ -93,6 +94,8 @@ void        rewind_key_save(void);
 void        rewind_key_load(void);
 void        rewind_key_slot(void);
 void        rewind_key_held(bool held);
+void        rewind_disk_init(void);                 /* the slots' files (diskstate.cpp); after machine_start, before the first frame */
+void        rewind_continue(int slot);              /* the launcher's Continue, --continue: that slot (0: the newest) loaded at the start */
 std::string rewind_counters_json(void);
 int         rewind_selftest(void);                  /* XMEN2_REWIND_SELFTEST: the encoding; 0 = pass */
 void        main_frame_pads(uint16_t pads[4]);      /* main.cpp: the pads the last frame ran with */
@@ -123,6 +126,20 @@ bool        present_state_load(const uint8_t *p, size_t n);
 void        ws_strings(std::string s[3], int get);                /* widescreen.cpp's counter strings, got (1) / set (0) */
 void        capture_state_save(std::vector<uint8_t> &out);       /* capture.cpp: the songs' classes so far */
 bool        capture_state_load(const uint8_t *p, size_t n);
+/* diskstate.cpp, rewind.cpp: the same for a quick save, with what the music filter remembers of each channel; the
+   recording of the inputs as it stands, or its first frames; and one put in its place */
+void        capture_songs_save(std::vector<uint8_t> &out);
+bool        capture_songs_load(const uint8_t *p, size_t n);
+void        capture_timeline_save(std::vector<uint8_t> &out, uint64_t frames);
+void        capture_timeline_load(const std::vector<uint8_t> &in, const char *why_not);   /* why_not: it can't be replayed from power-on */
+std::string capture_record_gap(void);                            /* why this run's inputs can't be replayed, "" when they can */
+struct WsView { int on, margin; };
+WsView      ws_view_wanted(void);                                /* widescreen.cpp: the view the player has, or asked for */
+void        ws_view_from_save(const WsView &mine);               /* an earlier run's save loaded: its view to the screen's end, then `mine` */
+int         ws_state_check(const uint8_t *src);                  /* their part of a saved "platform" section */
+int         players_state_check(const uint8_t *src);
+void        players_video_sync(void);                            /* g_opt.players as a state or a load set it */
+void        options_from_state(void);                            /* options.cpp: the table's text as a loaded state has g_opt */
 void        ws_digest_fields(std::vector<uint8_t> *out);   /* widescreen.cpp: its part of the canonical digest */
 /* players.cpp (phase 7: four players on the platform side, the mp counters) */
 void        players_spr_owner(const void *owner, int idx);
@@ -176,6 +193,9 @@ int      machine_pixels(void);           /* 0 with --no-pixels: every picture ha
 uint16_t machine_peek16(uint32_t a);     /* a word of the 68000 bus (ROM, work RAM, players 3-4's region) */
 void     machine_tick(void);             /* the host: one more runner frame, to the game's next sync point */
 void     machine_state_init(void);       /* register the snapshot's sections (state.cpp) */
+int      machine_frame_loop(void);       /* the game is at the end of a stage's frame (diskstate.cpp) */
+uint32_t machine_stack_mark(void);       /* the 68000's stack pointer there */
+int      chip_events_scrub(uint8_t *p, size_t left, size_t *used);   /* a saved event list's padding zeroed; 0: not one */
 uint64_t machine_digest(void);           /* the canonical digest of the state now (P7 "Definitions") */
 void     machine_mask_picture(uint8_t *ram, uint8_t *vram);   /* zero what only the picture depends on (R8, P7 R12) */
 void     machine_digest_parts(uint64_t out[3]);   /* the last digest's partitions: work RAM, the VDP, the rest */

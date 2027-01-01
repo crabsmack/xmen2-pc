@@ -411,7 +411,8 @@ void options_toggle_widescreen(void)
         return;
     }
     if (g_opt.widescreen_gameplay) capture_record_f10();   /* the view changes this game: the recording replays it */
-    host_osd(((ws_request_toggle() ? options_aspect_name(g_opt.ws_margin) : "4:3") + " FROM THE NEXT SCREEN").c_str());
+    const bool on = ws_request_toggle() != 0;
+    host_osd(((on ? options_aspect_name(ws_view_wanted().margin) : "4:3") + " FROM THE NEXT SCREEN").c_str());
 }
 
 /* scaling (host_sdl.cpp draw): F4 goes through the three in the table's order */
@@ -428,6 +429,14 @@ void options_toggle_scaling(void)
     OptDef *d = find("scaling");
     d->value = d->values[m];   /* the table's order is the modes' */
     host_osd(said[m]);
+}
+
+/* a loaded state has its own number of players and view (widescreen.cpp ws_state_init): the table's text with them,
+   for the log and the inputs' recording */
+void options_from_state(void)
+{
+    find("players")->value = std::to_string(g_opt.players);
+    options_set_widescreen(g_opt.widescreen);
 }
 
 /* F10's change at a new screen: off, and back on to the shape the run has (g_opt.widescreen_gameplay stays) */

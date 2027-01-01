@@ -270,12 +270,37 @@ static int owner_or_last(int chip, int ch, int k)
     return k != CLS_NONE ? k : s_last[chip][ch & 7];
 }
 
+static uint8_t s_sel[2];   /* the FM address selected, per part */
+
+/* A quick save's (rewind.cpp, diskstate.cpp): the songs' classes, and what the filter below remembers of each
+   channel. Fixed widths: a file on one platform is the same on another. */
+void capture_songs_save(std::vector<uint8_t> &out)
+{
+    out.clear();
+    capture_state_save(out);
+    out.insert(out.end(), s_sel, s_sel + 2);
+    for (const auto &chip : s_last) for (int k : chip) out.push_back((uint8_t)(k + 1));
+}
+
+bool capture_songs_load(const uint8_t *p, size_t n)
+{
+    const size_t own = 2 + 16, songs = sizeof s_cls + sizeof s_plays + sizeof s_first + sizeof s_stopall_frame;
+    if (n != songs + own) return false;
+    for (size_t i = 0; i < sizeof s_cls; i++) if (p[i] > CLS_SFX) return false;
+    for (size_t i = 0; i < 16; i++) if ((int)p[songs + 2 + i] - 1 > CLS_SFX) return false;
+    capture_state_load(p, songs);
+    p += songs;
+    memcpy(s_sel, p, 2);
+    for (int i = 0; i < 16; i++) s_last[i >> 3][i & 7] = (int)p[2 + i] - 1;
+    return true;
+}
+
 /* main.cpp's plat_audio_write: false = drop the write; *v may be changed. With music_voices on, the
    first machine sounds only its effects: its music is the music machines'. */
 extern "C" bool capture_audio_write(int port, uint8_t *v)
 {
     snd_init();
-    static uint8_t sel[2];
+    uint8_t *sel = s_sel;
     if (port >= 0 && port <= 3 && !(port & 1)) { sel[port >> 1] = *v; return true; }
     s_drop_music = sound_music_voices();
     if (s_stem < 0 && !s_drop_music) return true;
@@ -311,8 +336,12 @@ static std::vector<uint64_t> s_rec_f10;       /* the frames F10 changed the wide
 static int s_rec_f10_now;                     /* pressed since the last frame's pads */
 static std::string s_rec_options;             /* as the run began: F10 changes them, and is replayed */
 
+static int s_rec_scene = -2;                  /* a loaded save's timeline: the scene that run started at (-2: this run's own) */
+static std::string s_rec_gap;                 /* why a replay from power-on isn't this game ("" when it is) */
+
 extern "C" int capture_record_scene(void)
 {
+    if (s_rec_scene != -2) return s_rec_scene;
     const char *e = getenv("XMEN2_DEBUG_SCENE");
     return options_first_scene() >= 0 ? options_first_scene() : e && *e ? atoi(e) : -1;
 }
@@ -330,6 +359,7 @@ static bool rec_write_to(const std::string &path, size_t frames)
     fprintf(f, "# session %llu\n", (unsigned long long)machine_session_seed());
     fprintf(f, "# scene %d\n", capture_record_scene());
     fprintf(f, "# options %s\n", capture_record_options().c_str());
+    if (!s_rec_gap.empty()) fprintf(f, "# no-replay %s\n", s_rec_gap.c_str());
     size_t n = 0, k = 0;
     for (size_t i = 1; i <= frames; i++) {
         const auto &p = (*s_rec)[i];
@@ -393,6 +423,133 @@ extern "C" void capture_record_memory(void)
 }
 
 extern "C" uint64_t capture_record_frames(void) { return rec_all(); }
+
+std::string capture_record_gap(void) { return s_rec_gap; }
+
+/* A quick save's part (rewind.cpp): the recording's first `frames` frames, so a run that loads the save, this one
+   or a later one, goes on with the inputs of the game it is. Version 1, little-endian: the start (scene, options,
+   the gap), the pads as runs, the F10s, the rows. */
+namespace {
+struct Out {
+    std::vector<uint8_t> &o;
+    void u(uint64_t v, int w) { for (int i = 0; i < w; i++) o.push_back((uint8_t)(v >> (8 * i))); }
+    void s(const std::string &t) { u(t.size(), 4); o.insert(o.end(), t.begin(), t.end()); }
+};
+struct In {
+    const uint8_t *p, *end;
+    bool ok = true;
+    uint64_t u(int w)
+    {
+        if (end - p < w) { ok = false; return 0; }
+        uint64_t v = 0;
+        for (int i = 0; i < w; i++) v |= (uint64_t)p[i] << (8 * i);
+        p += w;
+        return v;
+    }
+    std::string s(void)
+    {
+        size_t n = (size_t)u(4);
+        if (!ok || (size_t)(end - p) < n || n > 4096) { ok = false; return ""; }
+        std::string t((const char *)p, n);
+        p += n;
+        for (char c : t) if ((unsigned char)c < 0x20) ok = false;
+        return t;
+    }
+};
+}
+
+void capture_timeline_save(std::vector<uint8_t> &out, uint64_t frames)
+{
+    out.clear();
+    if (!s_rec) return;
+    Out o{ out };
+    const size_t n = std::min<uint64_t>(rec_all(), frames);
+    o.u(1, 4);
+    o.u((uint32_t)capture_record_scene(), 4);
+    o.s(capture_record_options());
+    o.s(s_rec_gap);
+    o.u(n, 4);
+    for (size_t i = 1; i <= n;) {
+        size_t k = i;
+        while (k <= n && (*s_rec)[k] == (*s_rec)[i]) k++;
+        for (uint16_t p : (*s_rec)[i]) o.u(p, 2);
+        o.u(k - i, 4);
+        i = k;
+    }
+    uint32_t f10 = 0, rows = 0;
+    for (uint64_t f : s_rec_f10) f10 += f <= n;
+    o.u(f10, 4);
+    for (uint64_t f : s_rec_f10) if (f <= n) o.u(f, 4);
+    for (const RecRow &r : s_rec_rows) rows += r.sync && r.frame <= n;
+    o.u(rows, 4);
+    for (const RecRow &r : s_rec_rows) if (r.sync && r.frame <= n) { o.u(r.sync, 4); o.u(r.frame, 4); o.u(r.digest, 8); }
+}
+
+/* the same options but for the view (widescreen: a -gameplay one comes from the save, and F10 is recorded) */
+static bool same_game_options(const std::string &a, const std::string &b)
+{
+    auto less = [](const std::string &t) {
+        std::string o;
+        for (size_t p = 0; p < t.size();) {
+            size_t c = t.find(',', p);
+            if (c == std::string::npos) c = t.size();
+            const std::string kv = t.substr(p, c - p);
+            if (kv.rfind("widescreen=", 0) != 0) o += kv + ",";
+            p = c + 1;
+        }
+        return o;
+    };
+    return less(a) == less(b);
+}
+
+void capture_timeline_load(const std::vector<uint8_t> &in, const char *why_not)
+{
+    if (!s_rec) return;
+    std::vector<std::array<uint16_t, 4>> pads(1);
+    std::vector<uint64_t> f10;
+    std::vector<RecRow> rows;
+    In i{ in.data(), in.data() + in.size() };
+    const uint64_t now = machine_frame_no();
+    bool ok = !why_not && i.u(4) == 1;
+    const int scene = (int)(int32_t)i.u(4);
+    const std::string options = i.s(), gap = i.s();
+    const uint64_t n = i.u(4);
+    ok = ok && i.ok && n == now;
+    while (ok && pads.size() <= n) {
+        std::array<uint16_t, 4> p;
+        for (uint16_t &x : p) x = (uint16_t)i.u(2);
+        const uint64_t k = i.u(4);
+        ok = i.ok && k && k <= n - (pads.size() - 1);
+        if (ok) pads.insert(pads.end(), (size_t)k, p);
+    }
+    for (uint64_t k = ok ? i.u(4) : 0; ok && k; k--) { f10.push_back(i.u(4)); ok = i.ok && f10.back() <= n; }
+    for (uint64_t k = ok ? i.u(4) : 0; ok && k; k--) {
+        RecRow r;
+        r.sync = i.u(4); r.frame = i.u(4); r.digest = i.u(8);
+        const size_t at = (size_t)(r.sync / REC_ROW_EVERY);
+        ok = i.ok && r.sync <= n && r.frame <= n && at >= rows.size();
+        if (ok) { rows.resize(at); rows.push_back(r); }
+    }
+    ok = ok && i.p == i.end;
+    if (ok) {
+        s_rec->swap(pads);
+        s_rec_f10.swap(f10);
+        s_rec_rows.swap(rows);
+        s_rec_scene = scene;
+        s_rec_options = options;
+        s_rec_gap = gap;
+        if (s_rec_gap.empty() && !same_game_options(options, options_game_text()))
+            s_rec_gap = "a saved game went on with other options (" + options_game_text() + ") at frame " + std::to_string(now);
+    } else {   /* the frames before this one are not known: kept as nothing pressed, and said so */
+        s_rec->assign((size_t)now + 1, {});
+        s_rec_f10.clear();
+        s_rec_rows.clear();
+        s_rec_options = options_game_text();
+        s_rec_scene = -2;
+        s_rec_gap = why_not ? why_not : "a saved game without its inputs was loaded";
+    }
+    s_rec_f10_now = 0;
+}
 
 bool capture_record_write(const std::string &path) { return rec_all() && rec_write_to(path, rec_all()); }
 

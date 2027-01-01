@@ -390,10 +390,40 @@ void players_frame_restore(void)
 
 extern "C" void plat_spr_dropped(int n) { players_spr_dropped(n); }
 
+/* three or more players' sprites are drawn by host_sprites; the count changes when an earlier run's save with
+   another number of players is loaded (diskstate.cpp) */
+static int s_video_players;
+void players_video_sync(void)
+{
+    if (g_opt.players == s_video_players) return;
+    if ((g_opt.players > 2) != (s_video_players > 2)) gvdp_set_host_sprites(g_opt.players > 2 ? host_sprites : nullptr, nullptr);
+    s_video_players = g_opt.players;
+}
+
+/* each character shown is one the portraits have, or none */
+static int video_check(const uint8_t *src, size_t len)
+{
+    (void)len;
+    const int *made = (const int *)state_section_at("p34video", s_panel_made, src), *who = (const int *)state_section_at("p34video", s_hud_char, src);
+    for (int i = 0; i < 2; i++) { int v; memcpy(&v, made + i, sizeof v); if (v < 0 || v > 7) return 0; }
+    for (int i = 0; i < 4; i++) { int v; memcpy(&v, who + i, sizeof v); if (v < -1 || v > 6) return 0; }
+    return 1;
+}
+
+int players_state_check(const uint8_t *src)
+{
+    int v;
+    memcpy(&v, state_section_at("platform", &s_p34, src), sizeof v);
+    return v == 0;   /* a stage's frame has ended: nobody's code is running */
+}
+
 void players_video_init(void)
 {
+    s_video_players = g_opt.players;
     if (g_opt.players > 2) gvdp_set_host_sprites(host_sprites, nullptr);
     else sprite_check_init();
+    state_section_check("p34video", video_check);
+    state_after_load(players_video_sync);
     state_section_range("p34video", s_chr, sizeof s_chr);
     state_section_range("p34video", s_hud, sizeof s_hud);
     state_section_range("p34video", s_panel_made, sizeof s_panel_made);

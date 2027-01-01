@@ -1010,13 +1010,21 @@ static uint64_t s_hash = 0xCBF29CE484222325ull, s_hash_n;
 
 void host_audio_hash_on(void) { s_hash_on = true; }
 
-static void hash_pcm(const int16_t *p, size_t n)
+static uint64_t hash_pcm(uint64_t h, const int16_t *p, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
-        s_hash = (s_hash ^ ((uint16_t)p[i] & 0xFF)) * 0x100000001B3ull;
-        s_hash = (s_hash ^ ((uint16_t)p[i] >> 8)) * 0x100000001B3ull;
+        h = (h ^ ((uint16_t)p[i] & 0xFF)) * 0x100000001B3ull;
+        h = (h ^ ((uint16_t)p[i] >> 8)) * 0x100000001B3ull;
     }
-    s_hash_n += n;
+    return h;
+}
+
+/* testing: XMEN2_SOUND_ROWS=FILE, a line a frame: its number, the samples, their hash */
+static void sound_row(uint64_t frame, const int16_t *fm, size_t fm_n, const int16_t *psg, size_t psg_n)
+{
+    static FILE *f = [] { const char *p = getenv("XMEN2_SOUND_ROWS"); return p && *p ? fopen(p, "w") : nullptr; }();
+    if (f) fprintf(f, "%llu,%zu,%zu,%016llX\n", (unsigned long long)frame, fm_n, psg_n,
+                   (unsigned long long)hash_pcm(hash_pcm(0xCBF29CE484222325ull, fm, fm_n), psg, psg_n));
 }
 
 std::string host_audio_hash_json(void)
@@ -1047,9 +1055,10 @@ void host_audio(uint64_t frame, bool mute, int how)
         memset(psg, 0, psg_n * sizeof psg[0]);
     }
     if (s_hash_on && !mute) {
-        hash_pcm(fm, fm_n * 2);
-        hash_pcm(psg, psg_n);
+        s_hash = hash_pcm(hash_pcm(s_hash, fm, fm_n * 2), psg, psg_n);
+        s_hash_n += fm_n * 2 + psg_n;
     }
+    if (!mute) sound_row(frame, fm, fm_n * 2, psg, psg_n);
     rev_send(!reversed);   /* a backwards frame before this one: as it is, or faded out when this one isn't */
     if (reversed) {
         /* the FM taken to the PSG rate first, as audio_flush's mix does (nearest: fi = i * fm_n / psg_n), so
@@ -1155,10 +1164,42 @@ static bool notice_live(int w, int h)
 }
 
 static bool osd_live(int w, int h) { return s_osd[0] && SDL_GetTicks64() < s_osd_until && w <= 512 && h <= 256; }
+static int s_countdown;   /* host_countdown's seconds, 0: none */
 static bool osd_any(int w, int h)
 {
     bool a = osd_live(w, h), b = notice_live(w, h);
-    return a || b;
+    return a || b || (s_countdown && w <= 512 && h <= 256);
+}
+
+/* rewind.cpp: Continue's countdown over the held picture: Resuming in... and the seconds left, the picture dimmed; 0: none */
+void host_countdown(int seconds) { s_countdown = seconds; }
+
+/* one line of the 8x8 font, k times its size, centred, with a black edge (buf 512 wide, as osd_box) */
+static void big_text(uint32_t *buf, int w, int h, const char *text, int y0, int k, uint32_t ink)
+{
+    const int x0 = (w - (int)strlen(text) * 8 * k) / 2, edge = k > 2 ? 2 : 1;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; text[i]; i++)
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++) {
+                    if (!(k_osd_font[(unsigned char)text[i] - 0x20][y] >> x & 1)) continue;
+                    const int e = pass ? 0 : edge, px = x0 + (i * 8 + x) * k, py = y0 + y * k;
+                    for (int yy = std::max(py - e, 0); yy < std::min(py + k + e, h); yy++)
+                        for (int xx = std::max(px - e, 0); xx < std::min(px + k + e, w); xx++)
+                            buf[yy * 512 + xx] = pass ? ink : 0xFF000000u;
+                }
+}
+
+static void countdown_paint(uint32_t *buf, int w, int h, bool layer)
+{
+    for (int y = 0; y < h; y++)   /* half black over the picture */
+        for (int x = 0; x < w; x++) {
+            uint32_t &p = buf[y * 512 + x];
+            p = layer ? 0x80000000u : (p & 0xFF000000u) | (p >> 1 & 0x007F7F7Fu);
+        }
+    const char digit[2] = { (char)('0' + s_countdown), 0 };
+    big_text(buf, w, h, "Resuming in...", h / 2 - 48, 2, 0xFFFFFFFFu);
+    big_text(buf, w, h, digit, h / 2 - 20, 8, 0xFFF8D800u);
 }
 
 /* one box of text lines centred at y0 (the first line's top): 2/3 black, white 8x8 text; a line wider than
@@ -1264,6 +1305,7 @@ void host_notice_into(uint32_t *buf, int stride, int w, int h)
    message at the top, a notice at the bottom. */
 static void osd_paint(uint32_t *buf, int w, int h, bool layer)
 {
+    if (s_countdown) countdown_paint(buf, w, h, layer);
     if (osd_live(w, h)) {
         std::string l = s_osd;
         osd_box(buf, w, h, layer, &l, 1, 8);

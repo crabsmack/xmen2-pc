@@ -206,7 +206,13 @@ void Level_FrameLoop(void)
 		if (g_TwoPlayerStep && !g_LevelFreeze)
 			while (!g_FrameTick)
 				IRQ_WAIT();
+#if defined(XMEN2_NATIVE)
+		plat_frame_loop(1);	/* parked at a stage frame's end, nothing of it in a local: a saved game's place */
+#endif
 		VDP_WaitVBlank();
+#if defined(XMEN2_NATIVE)
+		plat_frame_loop(0);
+#endif
 		if (g_LevelFreeze)
 			continue;
 		if (g_SceneExitTimer <= 0)

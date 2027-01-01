@@ -57,8 +57,11 @@ int dac_m1_load(const uint8_t *src, size_t len)
     if (len < sizeof g_dac_m1 + sizeof n) return 0;
     memcpy(&n, src + sizeof g_dac_m1, sizeof n);
     if (len != sizeof g_dac_m1 + sizeof n + (size_t)n * sizeof(ChipEv)) return 0;
-    memcpy(&g_dac_m1, src, sizeof g_dac_m1);
     const ChipEv *e = (const ChipEv *)(src + sizeof g_dac_m1 + sizeof n);
+    static DacRetime t;
+    memcpy(&t, src, sizeof t);
+    if (!dac_valid(t) || !events_valid(e, n)) return 0;
+    memcpy(&g_dac_m1, src, sizeof g_dac_m1);
     g_fm_m1.assign(e, e + n);
     return 1;
 }

@@ -99,7 +99,10 @@ void write_report(const std::string &why, const std::string &stack)
         fprintf(f, "\nTo report it: attach this folder, zipped, to https://github.com/crabsmack/xmen2-pc/issues.\n"
                    "inputs.input holds this session's controller inputs and the options they were played with: no\n"
                    "picture, sound, names or paths.\n");
-        if (inputs) {
+        const std::string gap = capture_record_gap();
+        if (inputs && !gap.empty())
+            fprintf(f, "\nThe inputs alone don't replay this game: %s.\n", gap.c_str());
+        else if (inputs) {
             /* the frames after the stop: a replay that gets past it says so by ending normally */
             fprintf(f, "\nThe replay, with the same build:\n  %s xmen2.bin --benchmark %llu --input-script inputs.input --session %llu",
                     exe, (unsigned long long)(frames + 600), (unsigned long long)machine_session_seed());

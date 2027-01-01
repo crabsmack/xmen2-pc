@@ -57,6 +57,16 @@ extern DacRetime g_dac_m1;
 extern std::vector<ChipEv> g_fm_m1;
 size_t dac_m1_save(uint8_t *dst, size_t cap);   /* dst null: the bytes it needs */
 int    dac_m1_load(const uint8_t *src, size_t len);
+/* a retimer and events from a saved file (diskstate.cpp): every index one the code can use */
+static inline bool dac_valid(const DacRetime &d)
+{
+    return d.nhist >= 0 && d.nhist <= 128 && d.ihist >= 0 && d.ihist < 128 && d.head < DAC_PENDING && d.count <= DAC_PENDING && d.ramp_k >= 0;
+}
+static inline bool events_valid(const ChipEv *e, size_t n)
+{
+    for (size_t i = 0; i < n; i++) if (e[i].port > 4) return false;
+    return true;
+}
 
 void dac_reset(DacRetime *d);
 /* A write of the frame, in the driver's order: true when it was a DAC sample (taken: not to the

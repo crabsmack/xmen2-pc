@@ -16,7 +16,7 @@ void diag_frame_end(void);                    /* ... after it was shown and pace
 void diag_draw_us(double us);                 /* host_sdl draw(): drawing and SDL_RenderPresent */
 void diag_skipped(void);                       /* a picture left out: drawing holds the game back */
 void diag_wait_over_us(double us);            /* a pacing wait that woke late, by how much */
-void diag_hold_us(double us);                 /* netplay: a held frame (not the machine's lateness) */
+void diag_hold_us(double us);                 /* netplay, Continue's countdown: a held frame (not the machine's lateness) */
 void diag_hold_all(void);                     /* the frame in progress is a wait (netplay's wait screen) */
 void diag_sdl_event(const void *sdl_event);   /* host_sdl's event loops: window, device and display events */
 void diag_window(const char *why);            /* the window's size, mode and display, as an event */

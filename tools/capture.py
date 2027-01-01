@@ -44,7 +44,7 @@ FPS = 53693175 / 896040
 
 
 def read_header(path: Path) -> dict:
-    h = {"session": None, "scene": -1, "options": "", "frames": 0}
+    h = {"session": None, "scene": -1, "options": "", "frames": 0, "no-replay": ""}
     for line in path.read_text().splitlines():
         if not line.startswith("#"):
             continue
@@ -55,6 +55,8 @@ def read_header(path: Path) -> dict:
             h["scene"] = int(v)
         elif k == "options":
             h["options"] = v.strip()
+        elif k == "no-replay":
+            h["no-replay"] = v.strip()
         elif k == "xmen2" and "runner frames" in v:
             h["frames"] = int(v.split(":")[1].split()[0])
     if h["session"] is None:
@@ -81,6 +83,9 @@ def check(a) -> int:
     import tempfile
     take = Path(a.take).resolve()
     h, rows = read_header(take), read_rows(take)
+    if h["no-replay"]:
+        print(f"{take.name}: its inputs alone don't replay the game: {h['no-replay']}")
+        return 2
     if not rows or not h["frames"]:
         print(f"{take.name}: {h['frames']} frames and {len(rows)} rows: nothing to compare")
         return 2
@@ -126,7 +131,8 @@ def replay_report(folder: Path, exe: Path, work: Path, env: dict | None = None) 
     """Plays a report's inputs with its own replay command: {"same": reached the same stop, "why": what happened}."""
     rep, take = read_report(folder), folder / "inputs.input"
     if not rep["args"] or not take.is_file():
-        return {"same": False, "why": "the report has no inputs"}
+        m = re.search(r"^The inputs alone don't replay this game: .*$", rep["text"], re.M)
+        return {"same": False, "why": m.group(0) if m else "the report has no inputs"}
     digest = work / "digest.csv"
     r = subprocess.run([str(exe), str(common.ensure_rom()), *rep["args"], "--digest", str(digest)], cwd=folder,
                        env={**os.environ, "SDL_AUDIODRIVER": "dummy", "XMEN2_CRASH_REPORTS": str(work / "reports"), **(env or {})},

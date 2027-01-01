@@ -54,6 +54,7 @@
 
 extern "C" {
 #include "external/superzazu/z80.h"
+#include "z80_disk.h"
 }
 #include "audio/event_queue.h"
 
@@ -778,11 +779,19 @@ struct Machine {
     {
         const uint8_t *i = src, *end = src + len;
         if (len < sizeof S + 12) return 0;
-        memcpy(&S, i, sizeof S); i += sizeof S;
+        {   /* a saved file's (diskstate.cpp): every index one the code can use */
+            static Snd2 t;
+            memcpy((void *)&t, i, sizeof t);
+            if (t.bank > 0x1FF || t.psg_latch > 7 || t.pstate > 2 || t.need > sizeof t.args || t.nargs > t.need || !dac_valid(t.dac)) return 0;
+            if (t.npend != 0xFF && t.npend > sizeof t.pend) return 0;
+            for (uint8_t p : t.pend) if (p >= 64) return 0;
+            if (t.song < -1 || t.song > 255 || t.base < -1 || t.base > 255) return 0;
+        }
+        memcpy((void *)&S, i, sizeof S); i += sizeof S;
         wire();
         uint32_t n;
         memcpy(&n, i, 4); i += 4;
-        if ((size_t)(end - i) < n * sizeof(Ev)) return 0;
+        if ((size_t)(end - i) / sizeof(Ev) < n || !events_valid((const Ev *)i, n)) return 0;
         ev.assign((const Ev *)i, (const Ev *)i + n);
         i += n * sizeof(Ev);
         for (int k = 0; k < 2; k++) {
@@ -903,6 +912,17 @@ static int    load_prt(const uint8_t *s, size_t n) { return M[ROLE_PARTS].load(s
 static size_t save_p34f(uint8_t *d, size_t c)      { return M[ROLE_P34_FULL].save(d, c); }
 static int    load_p34f(const uint8_t *s, size_t n) { return M[ROLE_P34_FULL].load(s, n); }
 
+/* a machine's bytes in a saved file (diskstate.cpp): its Z80 in the file's form, its events' padding zero */
+static bool snd2_disk(std::vector<uint8_t> &v, bool to)
+{
+    const size_t z = to ? sizeof(z80) : Z80_DISK, head = sizeof(Snd2) - sizeof(z80) + z;
+    size_t used;
+    static_assert(offsetof(Snd2, z) == 0, "the Z80 first");
+    if (v.size() < head + 12) return false;
+    if (to && !chip_events_scrub(v.data() + head, v.size() - head, &used)) return false;
+    return z80_disk(v, 0, to);
+}
+
 extern "C" void snd2_state_init(void)
 {
     /* fm_chip: every machine's YM2612 the model chosen, the first machine's too (before any chip sounds) */
@@ -933,6 +953,7 @@ extern "C" void snd2_state_init(void)
         m.chip->ym_init();
         m.chip->psg_init();
         state_section_custom(names[r], saves[r], loads[r]);
+        state_section_disk(names[r], snd2_disk);
     }
     state_counters(&P34.C, sizeof P34.C);
     vs_reset(&s_m1);

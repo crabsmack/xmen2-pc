@@ -43,6 +43,7 @@ target_sources(XMen2Native PRIVATE
     "${CMAKE_SOURCE_DIR}/platform/native/touch.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/state.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/rewind.cpp"
+    "${CMAKE_SOURCE_DIR}/platform/native/diskstate.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/players.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/sprite_check.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/sound2.cpp"
@@ -66,6 +67,7 @@ target_sources(XMen2Native PRIVATE
     "${CMAKE_SOURCE_DIR}/platform/native/p34_chips.cpp"
     "${CMAKE_SOURCE_DIR}/platform/native/p34_psg.c"
     "${CMAKE_SOURCE_DIR}/game/runtime/players34.cpp"
+    "${CMAKE_SOURCE_DIR}/game/runtime/disk_game.cpp"
     # the game's fiber (phase 7 R2): the engine's snapshottable fibers on vendored minicoro
     "${RUNNER_ROOT}/fiber_compat.c"
     "${RUNNER_ROOT}/video/genesis_vdp.c"

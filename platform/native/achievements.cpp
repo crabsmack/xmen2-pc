@@ -449,6 +449,8 @@ void RC_CCONV on_event(const rc_client_event_t *e, rc_client_t *client)
     }
 }
 
+std::vector<uint8_t> s_waiting;   /* a saved game's progress, for when the set has loaded */
+
 void RC_CCONV on_game_loaded(int result, const char *error, rc_client_t *client, void *)
 {
     if (result != RC_OK) {
@@ -460,6 +462,7 @@ void RC_CCONV on_game_loaded(int result, const char *error, rc_client_t *client,
         return;
     }
     s_stage = "playing";
+    if (!s_waiting.empty()) achievements_restore(std::vector<uint8_t>(s_waiting));
     start_badges(client);   /* the badges into the cache, for the unlocks to come */
     rc_client_user_game_summary_t s;
     rc_client_get_user_game_summary(client, &s);
@@ -845,7 +848,9 @@ void achievements_progress(std::vector<uint8_t> &out)
 
 void achievements_restore(const std::vector<uint8_t> &in)
 {
-    if (!s_client || !rc_client_is_game_loaded(s_client)) return;
+    s_waiting.clear();
+    if (!s_client) return;
+    if (!rc_client_is_game_loaded(s_client)) { s_waiting = in; return; }   /* a saved game loaded at the start: on_game_loaded */
     s_ram_valid = false;
     static const char *skip = env(ACH_ENV("RA_SKIP_RESTORE"));   /* achievecheck.py's negative control */
     if (skip && *skip && strcmp(skip, "0")) return;

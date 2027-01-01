@@ -38,6 +38,7 @@ void host_osd(const char *text);       /* a hotkey's message on the picture for 
 /* a notice of up to 3 lines at the bottom of the picture for ms (achievements.cpp's unlocks); queued
    behind the one showing. Lines too wide for the picture are cut; characters the font lacks show as ? */
 void host_notice(const char *const *lines, int n, int ms);
+void host_countdown(int seconds);      /* rewind.cpp: Continue's "Resuming in..." over the held picture (0: none) */
 /* ... with an image at its left (ARGB, up to 64 x 64 game pixels): an achievement's badge */
 void host_notice_image(const char *const *lines, int n, int ms, const uint32_t *argb, int iw, int ih);
 /* XMEN2_CAPTURE_NOTICES (capture.cpp): the notices drawn into a headless run's capture (stride px), frame-timed */

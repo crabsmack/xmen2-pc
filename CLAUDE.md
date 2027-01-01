@@ -204,7 +204,7 @@ NOTES "The launcher"): a played start with no ROM, `--netplay` or `--input-scrip
 line opens it (`[launcher] show = 0` in xmen2.ini turns that off, `--launcher` / `--no-launcher`).
 It only writes xmen2.ini and hands the game `--netplay` arguments, so harness runs never meet it. A new
 option appears there by itself (under "Other"); give it a label, group and help in its `shown_table`.
-`uv run tools/launcher_check.py OUT [--exe EXE]` checks it headless (15 cases, screenshots in OUT/shots).
+`uv run tools/launcher_check.py OUT [--exe EXE]` checks it headless (17 cases, screenshots in OUT/shots).
 RecompLauncher (NOTES "RecompLauncher", issue #6): `platform/native/recomplauncher.json` goes at the top of both
 zips. It starts the program bare and writes the ROM into `[rom] path`, so our launcher still opens: keep it
 that way, with no `settings` section (the user's ruling: our launcher stays the front door).
@@ -223,10 +223,17 @@ NP_VERSION change); xmen2.ini `[achievements]`, signed in on the launcher's Achi
 only unless `XMEN2_RA_FAKE=DIR` (a test server). `uv run tools/achievecheck.py` (~2 min) checks it, with
 negative controls. Never let a TAS or harness run award a real account.
 Quick saves and rewind (`platform/native/rewind.cpp`, NOTES "Quick saves and rewind"): F5/F6/F7 and
-the Controls table's Rewind row (`CB_REWIND`, no pad bit), played runs only, in memory only, off
+the Controls table's Rewind row (`CB_REWIND`, no pad bit), played runs only, off
 online; not an option. Headless runs record nothing unless `XMEN2_HOTKEYS=STEP:ACTION,...` is set.
 `uv run tools/rewindcheck.py` (~1.5 min) checks it against plain runs, with each section left out;
 `uv run tools/rewindsound.py` (~35 s) checks `[rewind] sound = reversed` sample for sample on the WAV tap.
+Quick saves on disk (`platform/native/diskstate.cpp`, `game/runtime/disk_game.cpp`; NOTES "Quick saves on disk"): players keep
+these files across versions. A change to any saved struct or snapshot section (a new `STATE_VAR`, a field, an order) raises that
+section's version (`k_versions`) and is accepted with `uv run tools/diskstatecheck.py --format --accept`; plain `--format` fails until
+then, and an unraised one would load old files wrongly. Never change what a number of the `start` chunk means: it is what an older file
+falls back to. A new section needs a line in `k_versions`, and a field whose width differs by platform (`long`, a pointer, padding)
+a file form (`state_section_range_disk`, `state_section_disk`). Then the default run (~1 min on an idle machine) and `--other linux`
+(one file on every platform); `--played` covers Continue and its countdown, `--levels` every stage.
 Screenshots (`platform/native/screenshot.cpp`, NOTES "Screenshots"): F12, played runs only, the game's own frame as a PNG in
 `screenshots/` beside the program; not an option. `uv run tools/screenshotcheck.py OUT` (~40 s) checks it.
 Report a problem (`platform/native/problem_report.cpp`, NOTES "Report a problem"): the launcher's button, a zip of the logs with

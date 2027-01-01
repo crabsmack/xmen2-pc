@@ -29,4 +29,7 @@ void Game_ResetPlayers(void)
 	g_SceneIndex = g_ScnSiberiaB1;
 #endif
 	g_SceneIndexSet = 1;
+#if defined(XMEN2_NATIVE)
+	plat_new_game();	/* a saved game's unseen start: its players and scene (platform/native/diskstate.cpp) */
+#endif
 }

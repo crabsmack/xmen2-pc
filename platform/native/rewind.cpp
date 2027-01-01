@@ -1,14 +1,18 @@
 /* rewind.cpp - quick saves and rewind in a played run (main.cpp plat_at_sync; NOTES "Quick saves and
  * rewind").
  *
- * Both are the phase-7 savestates (state.cpp) used in a played run, in this process: nothing is
- * written to disk, so the slots are gone when the game quits (a state holds the game fiber's raw
- * stack, valid only in a process laid out as the saving one: state_place.cpp). They change nothing
- * the game does until a key is pressed, and are off in online play (rollback owns the state there).
+ * Both are the phase-7 savestates (state.cpp) used in a played run, in this process. A slot is also
+ * written to a file another run can load (diskstate.cpp; NOTES "Quick saves on disk"), without the
+ * game fiber's raw stack, which is good only in the process that saved it. They change nothing the
+ * game does until a key is pressed, and are off in online play (rollback owns the state there).
  *
  *   F5 saves to the slot in use, F7 loads it, F6 picks the next slot (1-4); Rewind held rewinds
  *   (the Controls page's last row, controls.cpp CB_REWIND: by default Backspace and a controller's
  *   left trigger).
+ *
+ * The launcher's Continue (rewind_continue) loads a slot and holds the game's first picture, dimmed
+ * and silent, for a countdown (host_countdown): this is an action game, and the player has just come
+ * from a menu. The held pictures run nothing. F7 in the game loads at once.
  *
  * Every keypress takes effect at the next sync point (the game's fiber is suspended there).
  *
@@ -22,13 +26,18 @@
  * (counters `rewind.mismatch`: 0, or the replay is not the game it was). The ring's oldest frames
  * go when it holds more than [rewind] seconds or 256 MB.
  *
+ * xmen2.ini [rewind]: seconds = 60 (0-3600; 0 = no rewind, the quick saves still work), sound =
+ * reversed (the default) | silent, countdown = 3 (Continue's, in seconds, 0-9; 0 = none).
+ *
  * XMEN2_HOTKEYS=STEP:ACTION,... (headless tests, tools/rewindcheck.py): at the STEP-th sync point
  * of the run (counting the rewind's own), save, load, slotN or rewindN (held for N steps); the
  * ring records in such a run as in a played one. XMEN2_REWIND_SKIP=SECTION: loads leave that
  * section out (the negative control).
  */
+#include <algorithm>
 #include <chrono>
 #include <deque>
+#include <filesystem>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,6 +46,8 @@
 #include <vector>
 
 #include "achievements.h"
+#include "diag.h"
+#include "diskstate.h"
 #include "host_sdl.h"
 #include "native.h"
 #include "state.h"
@@ -196,7 +207,23 @@ struct Entry {
 };
 
 const size_t RING_CAP_BYTES = 256u << 20;
-enum { SLOTS = 4 };
+enum { SLOTS = DISK_SLOTS };
+
+/* a stage frame's end, which a file can hold, for a save while the game is paused or fading */
+struct Place {
+    bool have = false;
+    Snapshot snap;
+    DiskPlace at;
+    DiskMore more;
+};
+struct Slot {
+    Snapshot snap;
+    DiskMore more;
+    Place place;            /* saved while paused: the frame its file has */
+    bool used = false;
+    bool on_disk = false;   /* its file is there and not read yet (this run saved nothing over it) */
+    bool earlier = false;   /* it came from a file: an earlier run's view and number of players (ws_view_from_save) */
+};
 
 bool s_on;                 /* the ring records (a played run, or XMEN2_HOTKEYS) */
 size_t s_max_frames;       /* [rewind] seconds as frames; 0 = no ring */
@@ -207,15 +234,22 @@ Snapshot s_top;            /* the newest state, whole (S of the ring's newest fr
 uint64_t s_top_digest, s_top_frame;
 bool s_have_top;
 std::vector<uint8_t> s_top_ach;   /* achievements' progress with s_top */
-Snapshot s_slot[SLOTS];
-std::vector<uint8_t> s_slot_ach[SLOTS];
-bool s_slot_used[SLOTS];
+Slot s_slot[SLOTS];
 int s_cur_slot;
+bool s_played;
+bool s_from_other;         /* from_disk: the file had an exact place this version can't use */
+std::string s_disk_dir;    /* where the slots' files go; empty: the slots are kept in memory only */
+Place s_place;             /* this game's last */
 const char *s_skip;        /* XMEN2_REWIND_SKIP */
 
 /* requests from the keys (host_sdl.cpp) or XMEN2_HOTKEYS, taken at the next sync point */
 bool s_want_save, s_want_load, s_want_slot, s_held;
 bool s_was_held, s_said_end;
+
+/* Continue's countdown, in pictures of a 60th of a second: the clock stops with the game (Android's menu, another app) */
+bool s_continuing;         /* the load wanted is the launcher's Continue */
+int s_countdown;           /* [rewind] countdown, seconds */
+bool s_count_due;          /* the slot is loaded; the frame running makes the picture to hold */
 
 /* XMEN2_HOTKEYS */
 struct Act { uint64_t step; std::string what; };
@@ -228,7 +262,8 @@ bool s_force;
 uint16_t s_force_pads[4];
 
 /* counters */
-uint64_t c_pushed, c_push_bytes, c_push_ns, c_steps, c_mismatch, c_saves, c_loads, c_empty, c_dropped, c_max_bytes, c_bad;
+uint64_t c_pushed, c_push_bytes, c_push_ns, c_steps, c_mismatch, c_saves, c_loads, c_empty, c_dropped, c_max_bytes, c_bad,
+    c_counted, c_places, c_place_ns;
 
 void say(const char *fmt, int n = 0)
 {
@@ -237,6 +272,16 @@ void say(const char *fmt, int n = 0)
     if (plat_realtime()) host_osd(b);
     else fprintf(stderr, "[rewind] %s\n", b);
 }
+
+/* what a note of one line can't say: a few lines (38 characters at most, at 4:3), longer */
+void explain(const char *a, const char *b, const char *c)
+{
+    const char *l[3] = { a, b, c };
+    if (plat_realtime()) host_notice(l, 3, 7000);
+    if (!plat_realtime() || !s_acts.empty()) fprintf(stderr, "[rewind] %s %s %s\n", a, b, c);
+}
+
+std::string slot_path(int i) { return diskstate_slot_path(s_disk_dir, i); }
 
 void ring_clear(void)
 {
@@ -347,40 +392,134 @@ void step_done(void)
     }
 }
 
+/* what a slot has besides the state */
+void more_now(DiskMore &m)
+{
+    capture_songs_save(m.songs);
+    capture_timeline_save(m.timeline, machine_frame_no());
+    achievements_progress(m.ach);
+}
+
+/* a rewind went back past s_place into a pause: the last stage frame before it, from the ring (a pause's length of
+   frames, ~1 ms each) */
+void older_place(void)
+{
+    static Snapshot was, cur, older;
+    std::vector<uint8_t> ach = s_top_ach, older_ach;
+    s_place.have = false;
+    state_save(was);
+    cur = s_top;
+    for (size_t i = s_ring.size(); i-- > 0 && !s_place.have;) {
+        if (!decode(cur, s_ring[i].back, older) || !decode_blob(ach, s_ring[i].ach, older_ach)) break;
+        std::swap(cur, older);
+        ach.swap(older_ach);
+        state_load(cur, nullptr);
+        if (!diskstate_place(s_place.at)) continue;
+        s_place.have = true;
+        s_place.snap = cur;
+        s_place.more.ach = ach;
+        capture_songs_save(s_place.more.songs);
+    }
+    state_load(was, nullptr);
+}
+
 void do_save(void)
 {
-    state_save(s_slot[s_cur_slot]);
-    achievements_progress(s_slot_ach[s_cur_slot]);
-    s_slot_used[s_cur_slot] = true;
+    if (!s_disk_dir.empty() && !diskstate_in_game()) {   /* the title, the demos, the ending: and no older save lost to it */
+        say("YOU CAN ONLY SAVE DURING A GAME");
+        return;
+    }
+    Slot &sl = s_slot[s_cur_slot];
+    state_save(sl.snap);
+    more_now(sl.more);
+    sl.used = true;
+    sl.on_disk = sl.earlier = sl.place.have = false;
     c_saves++;
+    if (!s_disk_dir.empty()) {
+        /* the file: this frame; else (paused, fading out) this stage's last one; else (its opening is still
+           loading, a briefing, the player select) the scene's opening */
+        DiskPlace p;
+        std::string why;
+        bool ok;
+        const bool parked = diskstate_place(p);
+        if (!parked && s_place.have && s_place.at.frame > machine_frame_no()) older_place();
+        if (parked) ok = diskstate_write(slot_path(s_cur_slot), &sl.snap, p, sl.more, &why);
+        else if (s_place.have && s_place.at.scene == diskstate_scene()) {
+            capture_timeline_save(s_place.more.timeline, s_place.at.frame);
+            sl.place = s_place;
+            ok = diskstate_write(slot_path(s_cur_slot), &s_place.snap, s_place.at, s_place.more, &why);
+        } else ok = diskstate_write(slot_path(s_cur_slot), nullptr, p, sl.more, &why);
+        if (!ok) {
+            fprintf(stderr, "[disk] slot %d: %s\n", s_cur_slot + 1, why.c_str());
+            explain("This save couldn't be written to disk", "(disk full, or folder protected),", "so it's gone when you close the game.");
+            return;
+        }
+    }
     say("SAVED TO SLOT %d", s_cur_slot + 1);
+}
+
+/* a slot's file into the slot, as if this run had saved it */
+DiskKind from_disk(Slot &sl)
+{
+    std::string why;
+    sl.on_disk = false;
+    DiskKind k = diskstate_read(slot_path(s_cur_slot), sl.snap, sl.more, &why);
+    if (!why.empty())
+        fprintf(stderr, "[disk] slot %d: %s%s\n", s_cur_slot + 1, why.c_str(), k == DISK_START ? "; its stage from the start" : "");
+    s_from_other = k == DISK_START && !why.empty();
+    sl.earlier = k != DISK_NONE;
+    return k;
 }
 
 void do_load(void)
 {
-    if (!s_slot_used[s_cur_slot]) {
+    Slot &sl = s_slot[s_cur_slot];
+    const bool count = s_continuing && s_countdown > 0;
+    s_continuing = false;
+    if (!sl.used) {
         c_empty++;
         say("SLOT %d IS EMPTY", s_cur_slot + 1);
         return;
     }
+    const DiskKind kind = sl.on_disk ? from_disk(sl) : DISK_EXACT;
+    if (kind == DISK_NONE) {
+        sl.used = false;
+        c_empty++;
+        say("SLOT %d'S FILE IS DAMAGED", s_cur_slot + 1);
+        return;
+    }
     uint64_t from = machine_frame_no();
-    state_load(s_slot[s_cur_slot], s_skip);
-    achievements_restore(s_slot_ach[s_cur_slot]);
+    const WsView mine = ws_view_wanted();
+    state_load(sl.snap, s_skip);
+    if (sl.earlier) {
+        options_from_state();
+        ws_view_from_save(mine);
+    }
+    capture_songs_load(sl.more.songs.data(), sl.more.songs.size());
+    if (kind == DISK_START) {
+        capture_timeline_load({}, "it goes on from a saved game's stage, which began again");
+        capture_timeline_save(sl.more.timeline, machine_frame_no());
+    } else capture_timeline_load(sl.more.timeline, nullptr);
+    achievements_restore(sl.more.ach);
     jumped(from, machine_frame_no());
     ring_clear();   /* the ring's frames are another timeline's: it starts again here, from the slot's */
-    s_top = s_slot[s_cur_slot];
-    s_top_ach = s_slot_ach[s_cur_slot];
+    state_save(s_top);   /* the slot's, with this player's view to come */
+    s_top_ach = sl.more.ach;
     s_top_digest = machine_digest();
     s_top_frame = machine_frame_no();
     s_have_top = true;
     c_loads++;
-    say("LOADED SLOT %d", s_cur_slot + 1);
+    s_place = sl.place;
+    s_count_due = count && kind == DISK_EXACT;   /* a stage's own opening gives time enough */
+    if (kind == DISK_START && s_from_other)
+        explain("Saved by another version of the game,", "so this stage starts over,", "with your characters and lives.");
+    else if (!s_count_due) say("LOADED SLOT %d", s_cur_slot + 1);
 }
 
 void next_slot(void)
 {
     s_cur_slot = (s_cur_slot + 1) % SLOTS;
-    say(s_slot_used[s_cur_slot] ? "SLOT %d" : "SLOT %d (EMPTY)", s_cur_slot + 1);
+    say(s_slot[s_cur_slot].used ? "SLOT %d" : "SLOT %d (EMPTY)", s_cur_slot + 1);
 }
 
 void script_actions(void)
@@ -397,6 +536,38 @@ void script_actions(void)
     s_held = s_hold_left > 0;
 }
 
+/* the frame just run is a stage's: kept, as a save while paused writes it to the file */
+void keep_place(void)
+{
+    if (s_place.have && !diskstate_in_game()) s_place.have = false;   /* that game is over */
+    DiskPlace p;
+    if (s_disk_dir.empty() || !diskstate_place(p)) return;
+    auto t0 = std::chrono::steady_clock::now();
+    s_place.have = true;
+    s_place.at = p;
+    if (s_max_frames) { s_place.snap = s_top; s_place.more.ach = s_top_ach; }
+    else { state_save(s_place.snap); achievements_progress(s_place.more.ach); }
+    capture_songs_save(s_place.more.songs);
+    c_places++;
+    c_place_ns += (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+}
+
+/* Continue's countdown: the picture held, dimmed, with the seconds left; the game waits at its sync point */
+void count_down(void)
+{
+    s_count_due = false;
+    auto t0 = std::chrono::steady_clock::now();
+    for (int left = s_countdown * 60; left; left--) {
+        host_countdown((left + 59) / 60);
+        main_hold_picture();
+        c_counted++;
+    }
+    host_countdown(0);
+    diag_hold_us(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());   /* meant: no stall in the log */
+    s_want_save = s_want_load = s_want_slot = false;   /* pressed under it: dropped, as the game's own buttons are */
+    if (!s_acts.empty()) fprintf(stderr, "[rewind] countdown: %llu pictures held\n", (unsigned long long)c_counted);
+}
+
 }  // namespace
 
 void rewind_init(bool played)
@@ -404,6 +575,8 @@ void rewind_init(bool played)
     const char *acts = getenv("XMEN2_HOTKEYS");
     s_on = (played && !netplay_enabled()) || (acts && *acts);
     if (!s_on) return;
+    s_played = played;
+    s_countdown = std::clamp(atoi(options_ini_get("rewind", "countdown", "3").c_str()), 0, 9);
     int seconds = atoi(options_ini_get("rewind", "seconds", "60").c_str());
     if (const char *t = getenv("XMEN2_REWIND_SECONDS"); t && *t) seconds = atoi(t);
     if (seconds < 0) seconds = 0;
@@ -429,11 +602,36 @@ void rewind_init(bool played)
     }
 }
 
+/* the slots' files: played, in saves/ beside the program; headless with XMEN2_SAVE_DIR only (tests) */
+void rewind_disk_init(void)
+{
+    const char *d = getenv("XMEN2_SAVE_DIR");
+    if (!s_on || (!s_played && !(d && *d)) || netplay_enabled()) return;
+    s_disk_dir = diskstate_dir();
+    std::error_code ec;
+    diskstate_init();
+    std::filesystem::file_time_type newest{};
+    bool any = false;
+    for (int i = 0; i < SLOTS; i++) {
+        if (!(s_slot[i].used = s_slot[i].on_disk = std::filesystem::is_regular_file(slot_path(i), ec))) continue;
+        auto t = std::filesystem::last_write_time(slot_path(i), ec);
+        if (!ec && (!any || t > newest)) { any = true; newest = t; s_cur_slot = i; }   /* the slot in use: the one saved last */
+    }
+}
+
+void rewind_continue(int slot)
+{
+    if (!slot) slot = s_cur_slot + 1;
+    if (slot < 1 || slot > SLOTS || !s_slot[slot - 1].used) return;
+    s_cur_slot = slot - 1;
+    s_want_load = s_continuing = true;
+}
+
 bool rewind_on(void) { return s_on; }
 
 /* host_sdl.cpp's keys (a played run) */
 void rewind_key_save(void) { s_want_save = true; }
-int rewind_slot(bool *used) { *used = s_slot_used[s_cur_slot]; return s_cur_slot + 1; }
+int rewind_slot(bool *used) { *used = s_slot[s_cur_slot].used; return s_cur_slot + 1; }
 void rewind_slot_next(void) { s_cur_slot = (s_cur_slot + 1) % SLOTS; }
 void rewind_key_load(void) { s_want_load = true; }
 void rewind_key_slot(void) { s_want_slot = true; }
@@ -448,7 +646,7 @@ bool rewind_pads(uint16_t pads[4])
 
 bool rewind_replaying(void) { return s_replaying; }
 
-int rewind_audio(void) { return !s_replaying ? REWIND_AUDIO_FORWARD : s_reversed ? REWIND_AUDIO_REVERSED : REWIND_AUDIO_SILENT; }
+int rewind_audio(void) { return s_count_due ? REWIND_AUDIO_SILENT : !s_replaying ? REWIND_AUDIO_FORWARD : s_reversed ? REWIND_AUDIO_REVERSED : REWIND_AUDIO_SILENT; }
 
 /* main.cpp plat_at_sync: the game is at a sync point, its frame done; the host loop runs the next
    frame when this returns */
@@ -457,6 +655,8 @@ void rewind_at_sync(void)
     if (!s_on) return;
     if (s_replaying) step_done();   /* the frame just run was a rewind step's: the ring's newest again */
     else if (s_max_frames) push();  /* else it goes in the ring first (a rewind begun now starts from it) */
+    keep_place();
+    if (s_count_due) count_down();
     if (!s_acts.empty()) script_actions();
     if (s_want_slot) { s_want_slot = false; next_slot(); }
     if (s_want_save) { s_want_save = false; do_save(); }
@@ -479,17 +679,19 @@ void rewind_at_sync(void)
 
 std::string rewind_counters_json(void)
 {
-    char b[512];
+    char b[640];
     snprintf(b, sizeof b,
              "{\"on\": %s, \"seconds\": %llu, \"frames\": %llu, \"bytes\": %llu, \"max_bytes\": %llu, \"pushed\": %llu, "
              "\"bytes_per_frame\": %llu, \"push_us\": %.1f, \"dropped\": %llu, \"steps\": %llu, \"mismatch\": %llu, "
-             "\"bad\": %llu, \"saves\": %llu, \"loads\": %llu, \"empty_loads\": %llu, \"sound\": \"%s\"}",
+             "\"bad\": %llu, \"saves\": %llu, \"loads\": %llu, \"empty_loads\": %llu, \"counted\": %llu, "
+             "\"places\": %llu, \"place_us\": %.1f, \"sound\": \"%s\"}",
              s_on ? "true" : "false", (unsigned long long)(s_max_frames / 60), (unsigned long long)s_ring.size(),
              (unsigned long long)s_ring_bytes, (unsigned long long)c_max_bytes, (unsigned long long)c_pushed,
              (unsigned long long)(c_pushed ? c_push_bytes / c_pushed : 0),
              (c_pushed + 1) ? (double)c_push_ns / 1000.0 / (double)(c_pushed + 1) : 0.0, (unsigned long long)c_dropped,
              (unsigned long long)c_steps, (unsigned long long)c_mismatch, (unsigned long long)c_bad,
              (unsigned long long)c_saves, (unsigned long long)c_loads, (unsigned long long)c_empty,
+             (unsigned long long)c_counted, (unsigned long long)c_places, c_places ? (double)c_place_ns / 1000.0 / (double)c_places : 0.0,
              s_reversed ? "reversed" : "silent");
     return b;
 }

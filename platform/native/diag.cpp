@@ -505,7 +505,7 @@ void diag_frame_begin(uint64_t frame)
     uint64_t t = now();
     s_frame = frame;
     if (s_out) {
-        s_logic_ms = ms(t - s_out);
+        s_logic_ms = std::max(0.0, ms(t - s_out) - s_hold_ms);   /* a held frame's wait is no logic */
         s_tot.logic.add(s_logic_ms);
         s_w.logic.add(s_logic_ms);
     }

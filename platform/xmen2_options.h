@@ -76,6 +76,12 @@ void plat_spr_anchor(const void *spr, long x, long y);
    development tests --scene N or XMEN2_DEBUG_SCENE=n; without them, `scene` (the original) */
 int plat_first_scene(int scene);
 
+/* quick saves on disk (platform/native/diskstate.cpp): Game_ResetPlayers is done (a load's unseen start puts
+   the saved players and scene over the new game's: game/runtime/disk_game.cpp); and Level_FrameLoop waits at
+   its frame's end (1), or goes on (0) */
+void plat_new_game(void);
+void plat_frame_loop(int parked);
+
 /* four players (phase 7, platform/native/players.cpp): player k's (3, 4) code runs from now on (0: no
    more), for its sprites' tiles and the VRAM it writes; and players 3-4's pads from the host */
 void plat_p34_enter(int k);
