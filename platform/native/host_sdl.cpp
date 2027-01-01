@@ -512,6 +512,7 @@ void host_input(uint16_t pads[4])
 {
     s_pads_osd = true;
     SDL_Event e;
+    controls_poll();   /* keys Steam types for a controller's buttons are kept from the loop below and from controls_mask */
 #ifdef __ANDROID__
     for (;;) {
         if (!SDL_PollEvent(&e)) {
@@ -641,6 +642,7 @@ int host_pad_selftest(void)
     }
     controls_load();
     for (int p = 0; p < 4; p++) controls_defaults(p);   /* not this folder's xmen2.ini */
+    g_keyboard_with_pad = false;
     int steps = 0, good = 0;
     auto pad_id = [](SDL_GameController *c) { return SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(c)); };
     auto expect = [&](const char *what, int p1, int p2) {   /* instance IDs in slots 1 and 2, -1 empty; 3-4 empty */
@@ -672,6 +674,17 @@ int host_pad_selftest(void)
     if (SDL_Joystick *j = joy_of(a)) {   /* its button reaches player 1 only */
         SDL_JoystickSetVirtualButton(j, SDL_CONTROLLER_BUTTON_A, 1);
         expect_pads("its A button", GPAD_B, 0);
+        /* Steam's desktop layout types Enter for it (controls_poll): the button alone; with the rule off Start too */
+        SDL_JoystickSetVirtualButton(j, SDL_CONTROLLER_BUTTON_A, 0);
+        expect_pads("let go", 0, 0);
+        SDL_JoystickSetVirtualButton(j, SDL_CONTROLLER_BUTTON_A, 1);
+        controls_test_key(SDL_SCANCODE_RETURN, true);
+        expect_pads("A with a typed Enter: A alone", GPAD_B, 0);
+        g_keyboard_with_pad = true;
+        expect_pads("the same with keyboard_with_pad = 1: both", GPAD_B | GPAD_START, 0);
+        controls_test_key(SDL_SCANCODE_RETURN, false);
+        g_keyboard_with_pad = false;
+        expect_pads("Enter let go", GPAD_B, 0);
         /* remapped: the south button is C, and the left stick (pushed right, past the dead zone) is nothing */
         controls_bind_pad(0, CB_C, 0, PadIn{PadIn::BUTTON, SDL_CONTROLLER_BUTTON_A, 0});
         g_controls[0].pad[CB_RIGHT][1] = PadIn();
@@ -1346,6 +1359,7 @@ void host_wait_screen(const char *const *lines, int n)
     bool quit = quit_ms && *quit_ms && SDL_GetTicks64() - t0 >= (uint64_t)atoll(quit_ms);
     SDL_Event e;
     diag_hold_all();   /* waiting for the other players: not the machine's lateness */
+    controls_poll();
     while (SDL_PollEvent(&e)) {
         diag_sdl_event(&e);
         if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)) quit = true;

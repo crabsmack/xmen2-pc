@@ -144,6 +144,16 @@ it has. For more known controllers, put a [`gamecontrollerdb.txt`](https://githu
 beside the program (or set `SDL_GAMECONTROLLERCONFIG`). A controller plugged in while playing says
 on screen which player it went to.
 
+Steam types keys for a controller's buttons in programs it didn't start (its desktop layout: Enter, Esc, the
+arrows). A key that comes with a controller's press belongs to that press, so one press acts once and can't quit
+the game. F1-F12 always work, and so does the keyboard of a player who uses no controller. If you play on a keyboard
+and a controller at once and keys go missing, turn this off in `xmen2.ini`:
+
+```ini
+[controls]
+keyboard_with_pad = 1
+```
+
 Online, you play with player 1's controls.
 
 The settings go in `xmen2.ini`, a section per player that isn't at the defaults:

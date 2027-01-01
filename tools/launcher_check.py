@@ -9,7 +9,8 @@ OUT/shots for a person to look at.
 Cases: play (options set, saved, the plan's options), host 4 (hub, seat 0, players=4 set), join (lan, the
 default port added to the address, seat 1's port), a wrong ROM (PLAY refused, nothing written), show=0 then
 a start without the launcher (the game runs from [rom], no launcher), and --launcher overriding show=0,
-the Controls page (a virtual controller's input caught, keyboard layouts, [playerN] written and read back),
+the Controls page (a virtual controller's input caught, keyboard layouts, [playerN] written and read back; a key
+typed with a controller's button left to the button),
 the pad selftest (controllers' slots and bindings), join codes, and RecompLauncher's start (its [rom] path,
 the program started bare).
 """
@@ -252,6 +253,33 @@ press play
     check("controls", plan is not None and not missing and "[player4]" not in ini and ini2 == ini,
           f"missing {missing}, player 4 written {'[player4]' in ini}, read back unchanged {ini2 == ini}"
           + ("" if not missing else f"\n{r.stderr[-600:]}\n{ini}"))
+
+    # 7b'. a box waiting for a controller's button, and Esc typed just before it, as Steam's desktop layout does
+    # (controls_poll): the button goes in the box. The control: with keyboard_with_pad = 1 the Esc cancels it
+    typed = {}
+    for name, both in (("typed", 0), ("typed_control", 1)):
+        d = out / name
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "xmen2.ini").write_text(f"[controls]\nkeyboard_with_pad = {both}\n")
+        r, plan, ini = run_case(exe, d, f"""rom {rom}
+vpad
+tab controls
+wait sleep 0.3
+vpress rightstick 1
+vpress rightstick 0
+capture 1 z pad
+wait sleep 0.2
+vkey Escape 1
+vpress leftstick 1
+wait sleep 0.3
+vpress leftstick 0
+vkey Escape 0
+wait sleep 0.1
+press play
+""", [])
+        typed[name] = plan and re.search(r"^z = (.*)$", ini + "\nz = the default", re.M).group(1)
+        typed[name + "_kept"] = f"[controls]\nkeyboard_with_pad = {both}" in ini
+    check("a typed Esc", typed == {"typed": "key:D, pad:leftstick", "typed_kept": True, "typed_control": "the default", "typed_control_kept": True}, str(typed))
 
     # 7c. the controllers' slots and the bindings with SDL's virtual controllers (host_pad_selftest)
     env = {**os.environ, "SDL_VIDEODRIVER": "dummy", "XMEN2_PAD_SELFTEST": "1"}

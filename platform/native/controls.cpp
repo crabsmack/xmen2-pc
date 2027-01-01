@@ -27,6 +27,8 @@
  *   deadzone = 37                        (% of a stick's travel)
  *   a = key:J, pad:x                     (each button: up to 2 key: and 2 pad: inputs; empty = none)
  * A button missing from the section keeps its default.
+ *   [controls]
+ *   keyboard_with_pad = 1                (off by default: a key that comes with a controller's press counts too)
  */
 #include "controls.h"
 
@@ -40,6 +42,7 @@ extern "C" {
 }
 
 PlayerControls g_controls[CTL_PLAYERS];
+bool g_keyboard_with_pad;
 
 namespace {
 
@@ -251,6 +254,174 @@ SDL_GameController *label_pad(int p)
     return s_open.empty() ? nullptr : s_open[0];
 }
 
+/* ---- keys a controller types -------------------------------------------------------------------- */
+
+/* Steam's desktop layout types keys for a controller's buttons and D-pad (Enter, Esc, the arrows, or what the player
+   set there) in every program it didn't start, while the controller itself is read here: one press acts twice, and a
+   typed Esc quits. So a key that goes down within TYPED_AFTER polls of a controller's press belongs to that press
+   until both are let go: no Genesis button, no Esc, nothing in the launcher. The key can also come first, so while a
+   controller is in use a key waits TYPED_BEFORE polls; with none in use it acts at once.
+   - There is no list of pairs: Steam lets a player change them.
+   - A player's key is judged only while that player uses a controller. Player 1 on the keyboard beside player 2 on a
+     controller keeps every key. Keys that are no player's (Esc) are judged against every controller.
+   - F1-F12 are never judged: they are the game's own keys (quick saves, the picture), pressed in the middle of play,
+     and Steam types none unless the player asked for that one.
+   SDL's event filter holds the keys back, so every loop over its events is covered; SDL's own key state is changed
+   before the filter runs, so key_on() reads through the keys held. Not on Android: no Steam there, and its keys come
+   from another thread. */
+enum { TYPED_AFTER = 4, TYPED_BEFORE = 3, TYPED_IN_USE = 60 * 60 };   /* polls, at most 100 a second counted */
+
+struct HeldKey {
+    enum { WAITING, TYPED, TAPPED } state;   /* TAPPED: it was let go while it waited, and is down for one poll */
+    SDL_KeyboardEvent down;
+    bool up;           /* let go since */
+    int age;
+    SDL_JoystickID pad;   /* TYPED: the press it belongs to */
+    uint32_t inputs;
+};
+std::vector<HeldKey> s_held_keys;
+
+struct PadWatch {
+    SDL_JoystickID id;
+    uint32_t down;      /* pad_inputs() at the last poll */
+    long long at[32];   /* when each went down */
+    long long used;     /* when any was last down */
+};
+std::vector<PadWatch> s_watch;
+long long s_poll;       /* the polls counted */
+Uint32 s_poll_ms, s_poll_counted_ms;
+bool s_passing;         /* our own event goes through the filter */
+bool s_test_keys[SDL_NUM_SCANCODES];
+
+/* a controller's presses: its buttons, each half of a stick, the triggers */
+uint32_t pad_inputs(SDL_GameController *c)
+{
+    static_assert(SDL_CONTROLLER_BUTTON_TOUCHPAD + 1 + 2 * 4 + 2 <= 32, "an input has no bit");
+    uint32_t m = 0;
+    for (int b = 0; b <= SDL_CONTROLLER_BUTTON_TOUCHPAD; b++)
+        if (SDL_GameControllerGetButton(c, (SDL_GameControllerButton)b)) m |= 1u << b;
+    for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX; a++) {
+        const int v = SDL_GameControllerGetAxis(c, (SDL_GameControllerAxis)a);
+        const int bit = SDL_CONTROLLER_BUTTON_TOUCHPAD + 1 + (a < 4 ? 2 * a + (v < 0) : 8 + a - 4);
+        if (abs(v) > 13000) m |= 1u << bit;
+    }
+    return m;
+}
+
+void watch_pads(void)
+{
+    std::vector<PadWatch> now;
+    for (SDL_GameController *c : s_open) {
+        PadWatch w = {};
+        w.id = pad_id(c);
+        w.used = -TYPED_IN_USE - 1;
+        for (long long &t : w.at) t = -TYPED_IN_USE - 1;
+        for (const PadWatch &o : s_watch)
+            if (o.id == w.id) w = o;
+        const uint32_t down = pad_inputs(c);
+        for (int i = 0; i < 32; i++)
+            if (down & ~w.down & (1u << i)) w.at[i] = s_poll;
+        if (down) w.used = s_poll;
+        w.down = down;
+        now.push_back(w);
+    }
+    s_watch.swap(now);
+}
+
+/* whether key sc is judged at all now: its player uses a controller (a key of no player's: anyone does) */
+bool pad_in_use(int sc)
+{
+    for (int p = 0; p < CTL_PLAYERS; p++)
+        for (int b = 0; b < CB_COUNT; b++)
+            for (int s = 0; s < CTL_SLOTS; s++) {
+                if (g_controls[p].key[b][s] != sc) continue;
+                for (const PadWatch &w : s_watch)
+                    if (s_slot[p] && w.id == pad_id(s_slot[p])) return s_poll - w.used <= TYPED_IN_USE;
+                return false;
+            }
+    for (const PadWatch &w : s_watch)
+        if (s_poll - w.used <= TYPED_IN_USE) return true;
+    return false;
+}
+
+/* a press that key k goes with (any controller's: Steam types for them all) */
+bool typed_by_pad(HeldKey &k)
+{
+    for (const PadWatch &w : s_watch) {
+        uint32_t m = 0;
+        for (int i = 0; i < 32; i++)
+            if (s_poll - w.at[i] <= TYPED_AFTER) m |= 1u << i;
+        if (!m) continue;
+        k.pad = w.id;
+        k.inputs = m;
+        return true;
+    }
+    return false;
+}
+
+bool pad_still_down(const HeldKey &k)
+{
+    for (const PadWatch &w : s_watch)
+        if (w.id == k.pad) return (w.down & k.inputs) != 0;
+    return false;
+}
+
+int SDLCALL key_filter(void *, SDL_Event *e)
+{
+    if ((e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) || s_passing) return 1;
+    const bool down = e->type == SDL_KEYDOWN;
+    const int sc = e->key.keysym.scancode;
+    for (HeldKey &k : s_held_keys)
+        if (k.down.keysym.scancode == sc) {
+            if (!e->key.repeat) k.up = !down;
+            return 0;
+        }
+    if (!down || e->key.repeat || sc <= 0 || g_keyboard_with_pad || s_open.empty()) return 1;
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F12) return 1;
+    if (SDL_GetTicks() - s_poll_ms > 500) return 1;   /* nobody polls: a key kept here would be lost */
+    HeldKey k = {};
+    k.state = HeldKey::WAITING;
+    k.down = e->key;
+    s_held_keys.push_back(k);
+    return 0;
+}
+
+void send_key(const HeldKey &k, bool down)
+{
+    SDL_Event e;
+    SDL_zero(e);
+    e.key = k.down;
+    e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+    s_passing = true;
+    SDL_PushEvent(&e);
+    s_passing = false;
+}
+
+/* setting SDL's filter empties its queue: what is in it goes back */
+void filter_on(void)
+{
+    SDL_EventFilter f = nullptr;
+    void *u = nullptr;
+    if (SDL_GetEventFilter(&f, &u) && f == key_filter) return;
+    std::vector<SDL_Event> kept;
+    SDL_Event e;
+    while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) == 1) kept.push_back(e);
+    SDL_SetEventFilter(key_filter, nullptr);
+    if (!kept.empty()) SDL_PeepEvents(kept.data(), (int)kept.size(), SDL_ADDEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
+}
+
+/* a key held down, and not one of those kept back */
+bool key_on(int sc)
+{
+    int n = 0;
+    const Uint8 *k = SDL_GetKeyboardState(&n);
+    if (sc <= 0 || sc >= n) return false;
+    for (const HeldKey &h : s_held_keys)
+        if (h.down.keysym.scancode == sc) return h.state == HeldKey::TAPPED;
+    return (k && k[sc]) || s_test_keys[sc];
+}
+
 }   // namespace
 
 const char *ctl_button_name(int b) { return k_names[b]; }
@@ -434,6 +605,7 @@ void controls_load(void)
         }
     }
     rewind_inputs_yield();
+    g_keyboard_with_pad = atoi(options_ini_get("controls", "keyboard_with_pad", "0").c_str()) != 0;
 }
 
 /* a settings file from before Rewind had inputs may bind its defaults (Backspace, a left trigger) to a
@@ -674,20 +846,71 @@ void controls_reassign(void)
     for (SDL_GameController *c : s_open) assign(c);
 }
 
+void controls_poll(void)
+{
+#ifndef __ANDROID__
+    SDL_PumpEvents();
+    const Uint32 now = SDL_GetTicks();
+    s_poll_ms = now;
+    if (g_keyboard_with_pad) { s_held_keys.clear(); return; }
+    filter_on();
+    const bool counted = now - s_poll_counted_ms >= 10;   /* a 240 Hz launcher's four polls are not a press apart */
+    if (counted) { s_poll++; s_poll_counted_ms = now; }
+    watch_pads();
+    for (size_t i = 0; i < s_held_keys.size(); ) {
+        HeldKey &k = s_held_keys[i];
+        const int sc = k.down.keysym.scancode;
+        bool done = false;
+        if (k.state == HeldKey::TAPPED) {
+            send_key(k, false);
+            done = k.up;
+            k.state = HeldKey::WAITING;   /* pressed again meanwhile */
+            k.age = 0;
+        } else if (k.state == HeldKey::TYPED) {
+            done = k.up && !pad_still_down(k);
+        } else if (pad_in_use(sc) && typed_by_pad(k)) {
+            k.state = HeldKey::TYPED;
+            static bool said;
+            if (!said) fprintf(stderr, "[native] key %s came with a controller's button (Steam's desktop layout types them): left to "
+                                       "the button, as any such key ([controls] keyboard_with_pad = 1 in " HOST_INI_NAME " plays both)\n",
+                               controls_key_label(sc).c_str());
+            said = true;
+        } else if (k.age >= TYPED_BEFORE || !pad_in_use(sc)) {
+            send_key(k, true);
+            done = !k.up;
+            k.state = HeldKey::TAPPED;
+        } else if (counted) {
+            k.age++;
+        }
+        if (done) s_held_keys.erase(s_held_keys.begin() + (long)i);
+        else i++;
+    }
+#endif
+}
+
+void controls_test_key(int sc, bool down)
+{
+    s_test_keys[sc] = down;
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+    e.key.keysym.scancode = (SDL_Scancode)sc;
+    e.key.keysym.sym = SDL_GetKeyFromScancode((SDL_Scancode)sc);
+    SDL_PushEvent(&e);
+}
+
 uint16_t controls_mask(int p)
 {
     if (p < 0 || p >= CTL_PLAYERS) return 0;
     const PlayerControls &c = g_controls[p];
-    int n = 0;
-    const Uint8 *k = SDL_GetKeyboardState(&n);
     SDL_GameController *pad = s_slot[p];
     int dead = c.deadzone * 32767 / 100;
     uint16_t m = 0;
     for (int b = 0; b < CB_COUNT; b++) {
         bool on = false;
         for (int s = 0; s < CTL_SLOTS && !on; s++) {
-            int sc = c.key[b][s];
-            on = k && sc > 0 && sc < n && k[sc];
+            on = key_on(c.key[b][s]);
             const PadIn &in = c.pad[b][s];
             if (!on && pad && in.kind == PadIn::BUTTON) on = SDL_GameControllerGetButton(pad, (SDL_GameControllerButton)in.code) != 0;
             if (!on && pad && in.kind == PadIn::AXIS) on = SDL_GameControllerGetAxis(pad, (SDL_GameControllerAxis)in.code) * in.dir > dead;
@@ -703,14 +926,11 @@ SDL_GameController *controls_player_pad(int p) { return p >= 0 && p < CTL_PLAYER
 bool controls_rewind_held_by(int p)
 {
     if (p < 0 || p >= CTL_PLAYERS) return false;
-    int n = 0;
-    const Uint8 *k = SDL_GetKeyboardState(&n);
     const PlayerControls &c = g_controls[p];
     SDL_GameController *pad = s_slot[p];
     int dead = c.deadzone * 32767 / 100;
     for (int s = 0; s < CTL_SLOTS; s++) {
-        int sc = c.key[CB_REWIND][s];
-        if (k && sc > 0 && sc < n && k[sc]) return true;
+        if (key_on(c.key[CB_REWIND][s])) return true;
         const PadIn &in = c.pad[CB_REWIND][s];
         if (pad && in.kind == PadIn::BUTTON && SDL_GameControllerGetButton(pad, (SDL_GameControllerButton)in.code)) return true;
         if (pad && in.kind == PadIn::AXIS && SDL_GameControllerGetAxis(pad, (SDL_GameControllerAxis)in.code) * in.dir > dead) return true;
@@ -763,6 +983,9 @@ bool controls_capture_pad(const SDL_Event &e, PadIn *in)
 {
     if (e.type == SDL_CONTROLLERBUTTONDOWN) {
         if (e.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE) return false;   /* the system's (Steam, Game Bar) */
+        /* past SDL2's own buttons: an SDL3 underneath (sdl2-compat) has more, and a Steam Controller's or Deck's touch
+           sensors are among them (misc3 to misc6): holding the controller would be the press */
+        if (e.cbutton.button > SDL_CONTROLLER_BUTTON_TOUCHPAD) return false;
         *in = btn((SDL_GameControllerButton)e.cbutton.button);
         return true;
     }
@@ -776,6 +999,151 @@ bool controls_capture_pad(const SDL_Event &e, PadIn *in)
 }
 
 /* ---- the self-test (<prefix>PAD_SELFTEST, with host_sdl.cpp's slots) ------------------------------ */
+
+/* controls_poll's rule, on players 1 and 2's (virtual) controllers: X is player 1's B key and the controller's west
+   button their A, so a key that acts shows. Every poll is counted (SDL_Delay); seen: every poll's pads and the key's events. */
+static int typed_selftest(void)
+{
+#ifdef __ANDROID__
+    return 0;
+#else
+    int bad = 0;
+    auto check = [&](const std::string &what, bool ok) {
+        bad += !ok;
+        fprintf(stderr, "[native] controls selftest: %s %s\n", what.c_str(), ok ? "ok" : "WRONG");
+    };
+    const bool keep = g_keyboard_with_pad;
+    g_keyboard_with_pad = false;
+    SDL_Joystick *j1 = s_slot[0] ? SDL_GameControllerGetJoystick(s_slot[0]) : nullptr;
+    check("keys a controller types: a controller to press", j1 != nullptr);
+    if (!j1) return bad;
+    struct Seen { uint16_t pads; int on, downs, ups, first; } seen;
+    int watched = SDL_SCANCODE_X, polls = 0, player = 0;
+    auto poll = [&](int n) {
+        for (; n > 0; n--) {
+            SDL_Delay(11);
+            controls_poll();
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) {
+                if (e.type != SDL_KEYDOWN && e.type != SDL_KEYUP) { controls_event(e); continue; }
+                if (e.key.keysym.scancode != watched) continue;
+                (e.type == SDL_KEYDOWN ? seen.downs : seen.ups)++;
+                if (e.type == SDL_KEYDOWN && seen.first < 0) seen.first = polls;
+            }
+            const uint16_t m = controls_mask(player);
+            seen.pads |= m;
+            seen.on += (m & GPAD_B) != 0;
+            polls++;
+        }
+    };
+    auto button = [&](bool down) { SDL_JoystickSetVirtualButton(j1, SDL_CONTROLLER_BUTTON_X, down); };
+    auto start = [&](int key) { watched = key; player = 0; poll(8); seen = {0, 0, 0, 0, -1}; polls = 0; };   /* the last press is past */
+    auto line = [&](const char *what) {
+        char s[200];
+        snprintf(s, sizeof s, "%s (pads %04x, key %d down %d up)", what, seen.pads, seen.downs, seen.ups);
+        return std::string(s);
+    };
+    /* the button, then the key D polls later (D < 0: the key first) */
+    auto pair = [&](int d, int key) {
+        start(key);
+        if (d < 0) { controls_test_key(key, true); poll(-d); }
+        button(true);
+        if (d > 0) poll(d);
+        if (d >= 0) controls_test_key(key, true);
+        poll(6);
+        button(false);
+        controls_test_key(key, false);
+        poll(3);
+    };
+    for (int d = 0; d <= TYPED_AFTER; d++) {
+        pair(d, SDL_SCANCODE_X);
+        check(line(("a key " + std::to_string(d) + " polls after the button: the button alone").c_str()),
+              seen.pads == GPAD_A && !seen.downs && !seen.ups);
+    }
+    for (int d = 1; d <= TYPED_BEFORE; d++) {
+        pair(-d, SDL_SCANCODE_X);
+        check(line(("a key " + std::to_string(d) + " polls before it: the button alone").c_str()), seen.pads == GPAD_A && !seen.downs && !seen.ups);
+    }
+    pair(0, SDL_SCANCODE_ESCAPE);
+    check(line("Esc with the button: no Esc"), seen.pads == GPAD_A && !seen.downs && !seen.ups);
+    pair(0, SDL_SCANCODE_F5);
+    check(line("F5 with the button: F5"), seen.pads == GPAD_A && seen.downs == 1 && seen.ups == 1);
+    pair(TYPED_AFTER + 2, SDL_SCANCODE_X);
+    check(line("a key well after the button: both"), seen.pads == (GPAD_A | GPAD_B) && seen.downs == 1 && seen.ups == 1);
+    /* until both are let go */
+    start(SDL_SCANCODE_X);
+    button(true);
+    controls_test_key(SDL_SCANCODE_X, true);
+    poll(8);
+    controls_test_key(SDL_SCANCODE_X, false);
+    poll(8);
+    controls_test_key(SDL_SCANCODE_X, true);
+    poll(8);
+    button(false);
+    poll(8);
+    check(line("typed again while the button is held: the button alone"), seen.pads == GPAD_A && !seen.downs && !seen.ups);
+    controls_test_key(SDL_SCANCODE_X, false);
+    poll(2);
+    controls_test_key(SDL_SCANCODE_X, true);
+    poll(6);
+    controls_test_key(SDL_SCANCODE_X, false);
+    poll(2);
+    check(line("both let go, then the key: it acts"), seen.pads == (GPAD_A | GPAD_B) && seen.downs == 1 && seen.ups == 1);
+    /* no press near it */
+    start(SDL_SCANCODE_X);
+    controls_test_key(SDL_SCANCODE_X, true);
+    poll(6);
+    controls_test_key(SDL_SCANCODE_X, false);
+    poll(2);
+    check(line("a key alone, a controller in use: it acts, 3 polls later"), seen.pads == GPAD_B && seen.downs == 1 && seen.ups == 1 && seen.first == TYPED_BEFORE);
+    start(SDL_SCANCODE_X);
+    controls_test_key(SDL_SCANCODE_X, true);
+    controls_test_key(SDL_SCANCODE_X, false);
+    poll(8);
+    check(line("a tap between two polls: one press"), seen.pads == GPAD_B && seen.on == 1 && seen.downs == 1 && seen.ups == 1);
+    start(SDL_SCANCODE_X);
+    s_poll += TYPED_IN_USE + 1;   /* a minute goes by */
+    controls_test_key(SDL_SCANCODE_X, true);
+    poll(2);
+    controls_test_key(SDL_SCANCODE_X, false);
+    poll(2);
+    check(line("a key alone, no controller in use: it acts at once"), seen.pads == GPAD_B && seen.first == 0);
+#if HOST_PLAYERS > 1
+    /* player 2 on the keyboard beside player 1's controller: every key is theirs */
+    controls_keyboard_preset(1, KEYS_WASD);
+    start(SDL_SCANCODE_K);
+    s_poll += TYPED_IN_USE + 1;
+    player = 1;
+    button(true);
+    controls_test_key(SDL_SCANCODE_K, true);
+    poll(2);
+    button(false);
+    controls_test_key(SDL_SCANCODE_K, false);
+    poll(2);
+    check(line("player 2's key with player 1's button: it acts at once"), seen.pads == GPAD_B && seen.downs == 1 && seen.first == 0);
+    controls_defaults(0);
+    controls_defaults(1);
+#endif
+    /* the rule off: what happened before it */
+    g_keyboard_with_pad = true;
+    for (int d = 0; d <= TYPED_AFTER; d++) {
+        pair(d, SDL_SCANCODE_X);
+        check(line(("the rule off, " + std::to_string(d) + " polls after: both act").c_str()),
+              seen.pads == (GPAD_A | GPAD_B) && seen.downs == 1 && seen.ups == 1);
+    }
+    g_keyboard_with_pad = keep;
+    /* press-a-button: no button SDL2 has no name for */
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = SDL_CONTROLLERBUTTONDOWN;
+    PadIn in;
+    bool none = true;
+    for (int b = SDL_CONTROLLER_BUTTON_TOUCHPAD + 1; b < 32; b++) { e.cbutton.button = (Uint8)b; none &= !controls_capture_pad(e, &in); }
+    e.cbutton.button = SDL_CONTROLLER_BUTTON_TOUCHPAD;
+    check("touch sensors are not presses to bind, the touchpad's click is", none && controls_capture_pad(e, &in));
+    return bad;
+#endif
+}
 
 int controls_selftest(void)
 {
@@ -843,6 +1211,8 @@ int controls_selftest(void)
           g_controls[0].key[CB_START][1] == SDL_SCANCODE_BACKSPACE && !g_controls[0].key[CB_REWIND][0] &&
               g_controls[0].pad[CB_REWIND][0] == axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 1) &&
               !g_controls[1].pad[CB_REWIND][0].kind);
+    for (int p = 0; p < CTL_PLAYERS; p++) controls_defaults(p);
+    bad += typed_selftest();
     for (int p = 0; p < CTL_PLAYERS; p++) g_controls[p] = keep[p];
     return bad;
 }

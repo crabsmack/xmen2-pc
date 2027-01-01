@@ -1563,6 +1563,8 @@ particular one, or none), a keyboard layout (arrows or W A S D, so two can share
 two keys and two controller inputs for every button (click a box, press the key or button). Most
 controllers work as they are (Xbox, PlayStation, Switch, 8BitDo, ...), unknown ones with their
 buttons in order; a gamecontrollerdb.txt in this folder adds more. Online: player 1's controls.
+A key Steam types for a controller's button (its desktop layout) is left to the button. To play on
+keyboard and controller at once: a [controls] section in xmen2.ini with keyboard_with_pad = 1.
 
 The picture, by default as your display allows (auto); widescreen=0,high_fps=0,
 unlimited_sprites=0 for the original's:

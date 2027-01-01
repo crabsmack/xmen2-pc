@@ -3599,6 +3599,27 @@ written is a model of the chip.
   scripts only). Not checked: a physical controller of each family (labels, positional face
   buttons on a real Switch pad), a real unknown joystick, keyboard capture (SDL can't fake key
   state headless; the parsing and binding are tested), and the page on a 250% display.
+- **Keys a controller types (2027-01-01).** Steam's desktop layout types keys for a controller's buttons in
+  programs it didn't start, and the port reads the keyboard beside the pad, so one press acted twice: A with a typed
+  Enter gave B and Start, and a typed Esc cancelled a box waiting for a button (both reproduced with planted keys);
+  in the game Esc quits. `controls_poll()`, called before each loop over SDL's events (host_input, host_wait_screen, the launcher),
+  keeps such a key back: one that goes down from 3 polls before to 4 polls after a controller's press belongs to the
+  press until both are let go. SDL's event filter holds it, so hotkeys, the launcher and a waiting box don't see it
+  either; SDL changes its own key state before the filter, so `key_on()` reads around the keys held.
+  - No list of pairs (a player can change Steam's). F1-F12 are never judged: with a beat-em-up's button rate a
+    quick save would often fall inside the 7 polls.
+  - Player N's keys are judged only while player N has used a controller within a minute (keys of no player's, such as Esc:
+    while anyone has). Only then does a key wait, 3 polls; otherwise it acts in the same poll as before. So a
+    keyboard player beside a friend's controller loses nothing, and Steam's keys from the friend's controller still reach
+    that keyboard player's buttons: nothing tells them apart.
+  - Polls are counted at most 100 a second (the launcher runs at the display's rate). Not on Android.
+  - Off: `[controls] keyboard_with_pad = 1` in xmen2.ini; in no launcher page. The first key kept back in a run is named in the log.
+  - It filters what the device gives before a frame's pads are recorded or sent: no digest, seal or NP_VERSION change.
+  - Press-a-button takes no button past SDL2's own list: with SDL3 underneath (sdl2-compat) a Steam Controller's touch
+    sensors are buttons misc3 to misc6, so holding it would be the press.
+  - Checked by `XMEN2_PAD_SELFTEST=1` (each poll from 3 before to 4 after, Esc, F5, keys alone, taps, player 2's keys,
+    and the rule off, where both act) and launcher_check's "a typed Esc" with its control. The
+    keys are planted (`controls_test_key`): not checked with Steam itself.
 
 ## RecompLauncher (GitHub issue #6, 2026-11-24)
 

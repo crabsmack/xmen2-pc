@@ -16,7 +16,7 @@
  * host's code) and `how upnp|stun|...` (the router's answer as shown); for the Controls page (`tab
  * controls`) `player N`, `bind P BUTTON key|key2|pad|pad2 INPUT|none`, `capture P BUTTON key|pad` (a box
  * waiting), `keys P arrows|wasd|none`, `controller P auto|none|GUID`, `deadzone P N`, `reset P`, and a
- * virtual controller: `vpad`, `vpress BUTTON 0|1`, `vaxis AXIS VALUE` (SDL's names); for the Achievements
+ * virtual controller: `vpad`, `vpress BUTTON 0|1`, `vaxis AXIS VALUE` (SDL's names), and `vkey KEY 0|1`; for the Achievements
  * page (`tab achievements`) `ra_signin USER PASS` (XMEN2_RA_FAKE's test server answers), `wait signed`,
  * `ra_signout`; `report` presses the Play page's "Report a problem" (problem_report.cpp: its folder and page are
  * printed, not opened). main.cpp's XMEN2_LAUNCHER_DRYRUN=1 prints the plan instead of starting the game.
@@ -1784,6 +1784,7 @@ void test_command(State &S, const std::string &line, std::string *shot)
         if (cmd == "vpress") SDL_JoystickSetVirtualButton(j, SDL_GameControllerGetButtonFromString(a1.c_str()), (Uint8)atoi(a2.c_str()));
         else SDL_JoystickSetVirtualAxis(j, SDL_GameControllerGetAxisFromString(a1.c_str()), (Sint16)atoi(a2.c_str()));
     }
+    else if (cmd == "vkey") controls_test_key(SDL_GetScancodeFromName(a1.c_str()), a2 == "1");
     else if (cmd == "mode") S.mode = a1 == "join";
     else if (cmd == "set") {
         for (int i = 0; i < options_count(); i++)
@@ -2018,6 +2019,7 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
     bool done = false, go = false;
     while (!done) {
         SDL_Event e;
+        controls_poll();   /* keys Steam types for a controller's buttons: one press, one step */
         while (SDL_PollEvent(&e)) {
             controls_event(e);   /* controllers plugged in and out */
             if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE)) S.press = PRESS_QUIT;

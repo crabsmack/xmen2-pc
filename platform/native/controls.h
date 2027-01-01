@@ -41,6 +41,7 @@ struct PlayerControls {
 };
 
 extern PlayerControls g_controls[CTL_PLAYERS];
+extern bool g_keyboard_with_pad;   /* the settings file's [controls] keyboard_with_pad: 1 turns controls_poll's rule off */
 
 const char *ctl_button_name(int b);   /* "Up", "A", "Start", ... */
 const char *ctl_button_key(int b);    /* the settings file's key: "up", "a", "start", ... */
@@ -73,6 +74,9 @@ void        controls_devices_init(void);       /* after it: gamecontrollerdb.txt
 void        controls_devices_close(void);      /* before SDL quits */
 std::string controls_event(const SDL_Event &e);   /* plugged in / out: what changed for the players ("" none) */
 void        controls_reassign(void);           /* the players' controllers again, from the settings */
+/* before every loop over SDL's events and every reading of the controls: a key that Steam types for a controller's
+   button is that button's, not a second press. SDL's event filter is this file's from then on. */
+void        controls_poll(void);
 uint16_t    controls_mask(int p);              /* player p's GPAD_* bits now */
 SDL_GameController *controls_player_pad(int p);
 bool        controls_rewind_held(void);        /* any player's Rewind input is held */
@@ -90,5 +94,7 @@ std::string controls_device_label(int p);      /* "Xbox Series X Controller" / "
 /* catching the next controller input (the launcher's press-a-button) */
 void controls_capture_begin(void);             /* the sticks' and triggers' resting places */
 bool controls_capture_pad(const SDL_Event &e, PadIn *in);
+
+void controls_test_key(int scancode, bool down);   /* a test's key, as SDL gives one: its state, then its event */
 
 int  controls_selftest(void);   /* host_pad_selftest's part: settings, parsing, binding; failures */

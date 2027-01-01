@@ -216,7 +216,7 @@ and `#ifdef __ANDROID__` branches. A fresh checkout: ANDROID_HOME, and clang acc
 Controls (`platform/native/controls.cpp`, the launcher's Controls tab, xmen2.ini `[player1]`..`[player4]`;
 NOTES "Controls"): every host input goes through it (host_sdl.cpp `host_input` = `controls_mask`), not
 an option (no digest, seal or NP_VERSION change). `XMEN2_PAD_SELFTEST=1` checks the slots and bindings
-with SDL's virtual controllers (headless, ~1 s).
+with SDL's virtual controllers (headless, ~3 s). Keys Steam types for a controller's buttons are left to the button: a new loop over SDL's events calls `controls_poll()` first (NOTES "Controls").
 RetroAchievements (`platform/native/achievements.cpp`, rcheevos vendored; NOTES "Achievements"): casual mode
 only, never hardcore (RetroAchievements' terms for ports); not an option (reads the game, no digest or
 NP_VERSION change); xmen2.ini `[achievements]`, signed in on the launcher's Achievements page; played runs
