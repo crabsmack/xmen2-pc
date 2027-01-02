@@ -4325,3 +4325,38 @@ Decided after a review of how this project's time was spent. It replaces the old
   table with `code_addrs_file`.
 - (Resolved: frame equality while the CPU runs across frame boundaries, by exact mode above.
   Phase 2 complete 2026-10-15, K10 user-verified.)
+
+## The launcher's look: the game's own art (2027-01-01)
+
+With a verified ROM the launcher is the game's Cerebro console: the page is its screen, its two small screens say "ROM OK" and what player 1
+plays with, the title's logo is at the top right, and the tabs, headings and PLAY are in the game's lettering. Without one it is the theme
+as before. The user chose it from four rounds of mock-ups.
+
+`platform/native/launcher_look.cpp` unpacks the pictures (`look_load`) and draws the backdrop (`look_backdrop`, which also says where the
+tabs, the page and the buttons go in a window of any size); `launcher.cpp` has the colours (`colours()`), `frame_look()` and `follow_rom()`,
+which turns it on and off as the ROM changes. Where the art is:
+
+| Picture | Where | Format |
+|---|---|---|
+| The console | `Lvl_CerebroFg` `$05F4F4` | a level: map of 4x4-tile blocks, blocks, tiles and its own 16 colours; 320x224, the screen clear |
+| The logo's 2 | tiles `$062EAE` (+4), map `$062D7A` (11x14 words), colours `$068298` | at (216,24) on the title |
+| The logo's X-MEN | `Art_CerebroSpr` `$0618DE`, frame 0, colours `$068378` | a sprite; its corner at (100,64) |
+| The lettering | `$063D7C` (+4), 64 letters from `$20` | tiles; colours 14 and 15 are its two shades |
+
+A window is hardly ever 320x224 times something, so the console is made as large as the window at a whole number of screen pixels: columns and
+rows of its own plain metal are repeated (`console_for`: columns 60 and 260 above its screen, 146 and 232 from there down, row 165). Its corners,
+its name and the small screens stay as drawn.
+
+Rules for what comes next:
+- **Nothing of the game in the program, its package or this repo**: a picture is unpacked from the ROM at run time, or it isn't there.
+  Any failure (`Bytes::bad`, a size that isn't the one known) means the plain theme, never half a look.
+- The game's pixels are always a whole number of screen pixels (`whole()`): at 125% or 175% the art gets a little smaller, never uneven.
+  So positions follow the art's real size, not the other way round.
+- A new heading goes through `heading()`, never `ImGui::SeparatorText`; a new colour is a `K_`/`C_` one set in `colours()` for both themes.
+  The lettering has capitals, digits and a few signs: `heading()` turns "Host (you are player 1)" into "HOST: YOU ARE PLAYER 1".
+- The tabs' order is `enum Tab`'s, with `k_tabs` beside it; Online is second (the user's ruling).
+- `launcher.cpp` has parts only Android compiles and parts it leaves out: a change to it is compiled for Android too before it is pushed
+  (a helper put inside an `#ifndef __ANDROID__` block built everywhere else).
+
+Check: `uv run tools/launcher_check.py OUT`, its case "the look" (a checksum of every unpacked picture, each page, two other window sizes, and
+the plain theme with no ROM, a wrong one, and a wrong one after the right one). A test script's `size W H` sets the window.

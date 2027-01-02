@@ -207,7 +207,8 @@ NOTES "The launcher"): a played start with no ROM, `--netplay` or `--input-scrip
 line opens it (`[launcher] show = 0` in xmen2.ini turns that off, `--launcher` / `--no-launcher`).
 It only writes xmen2.ini and hands the game `--netplay` arguments, so harness runs never meet it. A new
 option appears there by itself (under "Other"); give it a label, group and help in its `shown_table`.
-`uv run tools/launcher_check.py OUT [--exe EXE]` checks it headless (17 cases, screenshots in OUT/shots).
+`uv run tools/launcher_check.py OUT [--exe EXE]` checks it headless (19 cases, screenshots in OUT/shots). Its look is the game's own art, from
+the ROM at run time only (`launcher_look.cpp`; NOTES "The launcher's look"): headings go through `heading()`, colours are set in `colours()`.
 RecompLauncher (NOTES "RecompLauncher", issue #6): `platform/native/recomplauncher.json` goes at the top of both
 zips. It starts the program bare and writes the ROM into `[rom] path`, so our launcher still opens: keep it
 that way, with no `settings` section (the user's ruling: our launcher stays the front door).

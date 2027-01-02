@@ -64,7 +64,7 @@ void        launcher_ui_touch(void);                /* after NewFrame: a finger'
 void        launcher_ui_end(void);
 int         rewind_slot(bool *used);                /* the quick save slot chosen now, 1-based, and whether it holds a save */
 void        rewind_slot_next(void);                 /* the next one, at once */
-std::string rom_check_path(const char *path);       /* main.cpp: "" if PATH is the game, else why not */
+std::string rom_check_path(const char *path, std::vector<uint8_t> *out = nullptr);   /* main.cpp: "" if PATH is the game (its bytes in *out), else why not */
 std::string options_game_text(void);                /* netplay (R10): the game-changing options, k=v,... */
 std::string options_replay_look(const std::string &game);   /* the picture's and sound's a replay takes, less those in `game` */
 std::string capture_record_options(void);           /* capture.cpp: the game-changing options as the run began */

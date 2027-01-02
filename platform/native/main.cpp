@@ -127,7 +127,7 @@ static std::string rom_check(const char *path, std::vector<uint8_t> *out)
     return "";
 }
 
-std::string rom_check_path(const char *path) { return rom_check(path, nullptr); }   /* the launcher's */
+std::string rom_check_path(const char *path, std::vector<uint8_t> *out) { return rom_check(path, out); }   /* the launcher's */
 
 /* played runs (no --benchmark) say what went wrong in a message box too: started from a file
    manager, there is no console to read */

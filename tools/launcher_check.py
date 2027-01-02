@@ -12,7 +12,7 @@ a start without the launcher (the game runs from [rom], no launcher), and --laun
 the Controls page (a virtual controller's input caught, keyboard layouts, [playerN] written and read back; a key
 typed with a controller's button left to the button),
 the pad selftest (controllers' slots and bindings), join codes, and RecompLauncher's start (its [rom] path,
-the program started bare).
+the program started bare), and the look (launcher_look.cpp): the game's own art with the right ROM only.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
 
+LOOK = "504a4373"   # look_crc() of the launcher's pictures as unpacked from the ROM
 EXE_NAME = "XMen2Native.exe" if sys.platform == "win32" else "XMen2Native"
 # Every case, whatever its script: a join code's room asks no router (UPnP, NAT-PMP) and no STUN server, and
 # binds loopback only (no firewall question on the desktop). A case that forgot `field connection direct`
@@ -168,6 +169,31 @@ shot {shots / '7_bad_rom.bmp'}
 press quit
 """, [])
     check("wrong ROM", plan is None and r.returncode == 0 and ini == "", f"exit {r.returncode}, plan {plan}, ini {ini!r}")
+
+    # the look: every picture unpacked as it was when this was written, a page of its own for each tab, other window
+    # sizes; the plain theme with no ROM, a wrong one, or a wrong one after the right one
+    d = out / "look"
+    tabs, sizes = ("play", "online", "options", "controls", "achievements"), ("900 620", "1700 1000")
+    script = ["size 1100 760", "wait sleep 0.1", f"shot {d / 'none.bmp'}", f"rom {exe}", f"shot {d / 'wrong.bmp'}", f"rom {rom}"]
+    for t in tabs:
+        script += [f"tab {t}", "wait sleep 0.1", f"shot {d / (t + '.bmp')}"]
+    for s in sizes:
+        for t in ("play", "controls"):
+            script += [f"size {s}", f"tab {t}", "wait sleep 0.1", f"shot {d / (t + '-' + s.replace(' ', 'x') + '.bmp')}"]
+    script += ["size 1100 760", "tab play", "wait sleep 0.1", f"rom {exe}", f"shot {d / 'wrong-again.bmp'}", f"rom {rom}", "wait sleep 0.1",
+               f"shot {d / 'play-again.bmp'}", "press play"]
+    r, plan, ini = run_case(exe, d, "\n".join(script) + "\n", [])
+    on = re.findall(r"^\[launcher\] look: (.*?)\r?$", r.stderr, re.M)
+    pics = {f.stem: f.read_bytes() for f in d.glob("*.bmp")}
+    n = sum(s.startswith("shot ") for s in script)
+    whole = len(pics) == n
+    ok = whole and plan is not None and on == [f"the game's own art, {LOOK}"] * 2 and pics["wrong-again"] == pics["wrong"] \
+        and pics["play-again"] == pics["play"] and len(set(pics.values())) == n - 2
+    for s in sizes:
+        w, h = map(int, s.split())
+        ok = ok and (int.from_bytes(pics[f"play-{w}x{h}"][18:22], "little"), int.from_bytes(pics[f"play-{w}x{h}"][22:26], "little")) == (w, h)
+    check("the look", ok, f"{on}, {len(pics)} of {n} pictures, {len(set(pics.values()))} that differ"
+          + (f", plain again {pics['wrong-again'] == pics['wrong']}, on again {pics['play-again'] == pics['play']}" if whole else ""))
 
     # 5. show = 0, then a start without the launcher: the game plays from [rom] (5 frames, dummy video)
     r, plan, ini = run_case(exe, out / "noshow", f"""rom {rom}
