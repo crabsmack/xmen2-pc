@@ -1175,9 +1175,9 @@ void controls_page(State &S)
     float font = ImGui::GetStyle().FontSizeBase, fy = 2, cy = 1;
     if (look_on()) {   /* every row in view: smaller, down to a size that still reads well */
         const float row = (ImGui::GetContentRegionAvail().y / g_s - 70) / (CB_COUNT + 1);   /* the buttons and two lines of note under them */
-        cy = 1.5f;
+        cy = row < 20 ? 1.0f : 1.5f;
         font = std::clamp(row - 5, 15.0f, font);
-        fy = std::clamp((row - 3 - font) / 2, 1.0f, 3.0f);
+        fy = std::clamp((row - 2 * cy - font) / 2, 1.0f, 3.0f);
     }
     ImGui::PushFont(nullptr, font);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(8), px(fy)));
@@ -1243,8 +1243,9 @@ void controls_page(State &S)
     else if (!S.ctl_note.empty())
         ImGui::TextColored(C_TITLE, "%s", S.ctl_note.c_str());
     else
-        ImGui::TextColored(C_DIM, "Click a box (or choose it with Enter or A) and press the key or button for it. "
-                                  "Press anything to try it: the light shows what the game will get.");
+        ImGui::TextColored(C_DIM, "%s", look_on() ? "Click a box (or Enter or A on it), then press its key or button. The lights show what the game gets."
+                                                  : "Click a box (or choose it with Enter or A) and press the key or button for it. "
+                                                    "Press anything to try it: the light shows what the game will get.");
     ImGui::PopTextWrapPos();
 }
 
