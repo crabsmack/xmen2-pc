@@ -207,7 +207,9 @@ NOTES "The launcher"): a played start with no ROM, `--netplay` or `--input-scrip
 line opens it (`[launcher] show = 0` in xmen2.ini turns that off, `--launcher` / `--no-launcher`).
 It only writes xmen2.ini and hands the game `--netplay` arguments, so harness runs never meet it. A new
 option appears there by itself (under "Other"); give it a label, group and help in its `shown_table`.
-`uv run tools/launcher_check.py OUT [--exe EXE]` checks it headless (19 cases, screenshots in OUT/shots). Its look is the game's own art, from
+`uv run tools/launcher_check.py OUT [--exe EXE]` checks it headless (20 cases, screenshots in OUT/shots). Its notice of a new
+release (`updates.cpp`; NOTES "A new release, said in the launcher"; `--only-updates`) asks GitHub's API: no test or harness run may
+reach the real one (`XMEN2_UPDATE_URL`), and releases keep the tag's form `v1.12.0`. Its look is the game's own art, from
 the ROM at run time only (`launcher_look.cpp`; NOTES "The launcher's look"): headings go through `heading()`, colours are set in `colours()`.
 RecompLauncher (NOTES "RecompLauncher", issue #6): `platform/native/recomplauncher.json` goes at the top of both
 zips. It starts the program bare and writes the ROM into `[rom] path`, so our launcher still opens: keep it

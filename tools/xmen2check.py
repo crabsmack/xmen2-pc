@@ -1538,6 +1538,10 @@ game; {exe} --launcher brings it back. Or skip it: give it the ROM (or drag the 
 
     {exe} path\\to\\xmen2.bin
 
+When a newer version is out, the launcher shows a button that opens its download page. It asks
+GitHub for the newest version number when it starts and every hour while it is open; nothing about
+you is sent, and nothing is downloaded. "Check for new versions" on the Options page turns it off.
+
 Nothing of the cartridge is in this package: the program reads the graphics, sound data and
 levels from your file each time it starts.
 
@@ -1692,7 +1696,7 @@ Reporting a problem: press "Report a problem" at the bottom of the launcher's Pl
 the logs, the last three crash reports and your settings as one zip in this folder (or in
 {userdir}), shows you the file and opens a new issue on GitHub: drag the zip in and
 say what happened. Folder names, your user and computer names, network addresses, join codes and
-your RetroAchievements sign-in are taken out first. The program itself sends nothing.
+your RetroAchievements sign-in are taken out first. The program itself sends none of it.
 
 If you would rather send the files yourself: started from this folder (a double-click), the game
 writes its log to xmen2.log here, and the run before's to xmen2.prev.log (in {userdir}

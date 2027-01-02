@@ -185,7 +185,8 @@ if(MSVC)
     target_compile_options(xmen2_rcheevos PRIVATE /W3 /wd4996 /utf-8)
 endif()
 target_sources(XMen2Native PRIVATE "${CMAKE_SOURCE_DIR}/platform/native/achievements.cpp"
-    "${CMAKE_SOURCE_DIR}/platform/native/http.cpp")
+    "${CMAKE_SOURCE_DIR}/platform/native/http.cpp"
+    "${CMAKE_SOURCE_DIR}/platform/native/updates.cpp")   # the launcher: a newer release, asked through the same HTTPS
 target_include_directories(XMen2Native PRIVATE "${XMEN2_RC}/src")   # rhash/md5.h
 # the badges' PNGs: stb_image v2.30; the screenshots': stb_image_write v1.19; vendored (MIT or public domain, platform/native/external/stb)
 target_include_directories(XMen2Native PRIVATE "${CMAKE_SOURCE_DIR}/platform/native/external/stb")

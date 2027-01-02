@@ -30,6 +30,10 @@ options, and play on this PC, or host or join an online game. It remembers every
 `XMen2.exe --launcher` brings it back. Keyboard and controllers work in it too (arrows or the
 D-pad to move, Enter or A to choose).
 
+When a newer version is out, the launcher shows a button that opens its download page. It asks GitHub for the
+newest version number when it starts and every hour while it is open; nothing about you is sent, and nothing is
+downloaded. "Check for new versions" on the Options page turns it off.
+
 You can also skip the launcher and give it the ROM directly, or drag the ROM onto the program:
 
 ```
@@ -368,7 +372,7 @@ and plays every player's part in full, where the game thins each part with two p
 Press **Report a problem** at the bottom of the launcher's Play page (Windows and Linux). It saves the logs, the
 last three crash reports and your settings as `xmen2-report-<time>.zip`, shows you the file and opens a new issue
 here, where you drag it in. Folder names, your user and computer names, network addresses, join codes and your
-RetroAchievements sign-in are taken out first; the game itself sends nothing.
+RetroAchievements sign-in are taken out first; the game itself sends none of it.
 
 The files, if you would rather send them yourself: started with a double-click, the game writes its log to
 `xmen2.log` beside the program (the run before's goes to `xmen2.prev.log`, so after a crash it is that one). If

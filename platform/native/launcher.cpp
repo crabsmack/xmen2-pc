@@ -20,7 +20,9 @@
  * virtual controller: `vpad`, `vpress BUTTON 0|1`, `vaxis AXIS VALUE` (SDL's names), and `vkey KEY 0|1`; for the Achievements
  * page (`tab achievements`) `ra_signin USER PASS` (XMEN2_RA_FAKE's test server answers), `wait signed`,
  * `ra_signout`; `report` presses the Play page's "Report a problem" (problem_report.cpp: its folder and page are
- * printed, not opened). main.cpp's XMEN2_LAUNCHER_DRYRUN=1 prints the plan instead of starting the game.
+ * printed, not opened). A new release (updates.cpp): `updates 0|1` (the check box), `wait updates` (the answer),
+ * `updates_age SECONDS`, `news` (prints what the notice says), `press download` (its page is printed, not
+ * opened). main.cpp's XMEN2_LAUNCHER_DRYRUN=1 prints the plan instead of starting the game.
  *
  * The Controls page (controls.cpp): per player, the controller (any, in plug-in order; a particular one;
  * none), a keyboard layout, and two keys and two controller inputs for each Genesis button, set by
@@ -63,6 +65,7 @@
 #include "problem_report.h"
 #include "room.h"
 #include "touch.h"
+#include "updates.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -366,6 +369,10 @@ struct State {
     bool report_press = false, report_shown = false;   /* pressed by a test; its answer on the page */
     int report_scroll = 0;              /* frames left to bring the answer into view */
     ProblemReport report;
+    /* a new release (updates.cpp) */
+    bool news_press = false;            /* its button: pressed by a test */
+    std::string news;                   /* ... and what it says in this frame, "" when it isn't there */
+    std::string scroll_to;              /* a test's `focus KEY`: that row scrolled into view */
 };
 
 void check_rom(State &S)
@@ -452,6 +459,8 @@ ImFont *g_title_font;
    screen of the game's Cerebro console, its greens and gold */
 const unsigned L_TAB_TEXT = 0x2fb257, L_TAB_TEXT_ON = 0x001a06, L_TAB_ON = 0x00b400, L_RULE = 0x0a7a2e, L_HEAD = 0xe7d52a,
                L_GO = 0x00c800, L_GO_TEXT = 0x001a06;
+/* the new release's button: gold and white on it are 5:1 or more in both themes */
+const unsigned L_NEWS = 0x0a5a24, L_NEWS_HI = 0x0c6e2c, K_NEWS = 0x33479a, K_NEWS_HI = 0x3f55ad;
 const bool L_TAB_BOX = true;    /* every tab on a ground of its own */
 const unsigned L_TAB = 0x0a1a12;
 
@@ -627,6 +636,22 @@ std::string help_line(int i)
     return std::string(sh ? sh->label : options_name(i)) + ". " + (sh ? help_text(sh) : std::string(options_what(i)));
 }
 
+/* whether the launcher looks for a new release (updates.cpp): the launcher's own, no option of the game */
+const char *const UPDATES_KEY = "check_updates", *const UPDATES_LABEL = "Check for new versions",
+           *const UPDATES_HELP = "The launcher asks GitHub for the newest version when it starts, and every hour while it is open, and "
+                                 "shows a button when there is one. It downloads nothing by itself.";
+
+void updates_row(State &S)
+{
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(UPDATES_LABEL);
+    if (S.scroll_to == UPDATES_KEY) { ImGui::SetScrollHereY(0.3f); S.scroll_to.clear(); }
+    ImGui::SameLine(LABEL_W);
+    bool on = updates_on();
+    if (ImGui::Checkbox(on ? "On##updates" : "Off##updates", &on)) updates_set_on(on);
+    focus_help(S, UPDATES_KEY);
+}
+
 void options_page(State &S, float h)
 {
     /* the help's height: in the look, what the longest needs at this width (the name on its first line) */
@@ -653,6 +678,13 @@ void options_page(State &S, float h)
         for (int i : display_order())
             if (!strcmp(group_of(i), g)) option_row(S, i);
     }
+    if (updates_offered()) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, C_ACCENT);
+        heading("This launcher");
+        ImGui::PopStyleColor();
+        updates_row(S);
+    }
     ImGui::EndChild();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, look_on() ? hex(K_FIELD) : ImGui::GetStyleColorVec4(ImGuiCol_ChildBg));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetStyle().WindowPadding.x, look_on() ? px(9) : ImGui::GetStyle().WindowPadding.y));
@@ -662,19 +694,20 @@ void options_page(State &S, float h)
     int f = -1;
     for (int i = 0; i < options_count(); i++)
         if (S.focus == options_name(i)) f = i;
-    if (f >= 0 && look_on()) {
-        const std::string l = help_line(f), name = l.substr(0, l.find(". ") + 1);
+    const bool upd = S.focus == UPDATES_KEY;
+    if ((f >= 0 || upd) && look_on()) {
+        const std::string l = upd ? std::string(UPDATES_LABEL) + ". " + UPDATES_HELP : help_line(f), name = l.substr(0, l.find(". ") + 1);
         ImVec2 at = ImGui::GetCursorPos();
         ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted(l.c_str());
         ImGui::PopTextWrapPos();
         ImGui::SetCursorPos(at);
         ImGui::TextColored(C_ACCENT, "%s", name.c_str());   /* over the same words */
-    } else if (f >= 0) {
-        const Shown *sh = shown(options_name(f));
-        ImGui::TextColored(C_ACCENT, "%s", sh ? sh->label : options_name(f));
+    } else if (f >= 0 || upd) {
+        const Shown *sh = upd ? nullptr : shown(options_name(f));
+        ImGui::TextColored(C_ACCENT, "%s", upd ? UPDATES_LABEL : sh ? sh->label : options_name(f));
         ImGui::PushTextWrapPos(0);
-        ImGui::TextUnformatted(sh ? help_text(sh).c_str() : options_what(f));
+        ImGui::TextUnformatted(upd ? UPDATES_HELP : sh ? help_text(sh).c_str() : options_what(f));
         ImGui::PopTextWrapPos();
     } else {
         ImGui::TextColored(C_DIM, ANDROID_UI ? "Move to an option, or touch it, to see what it does."
@@ -1584,6 +1617,70 @@ std::string version_text(void)
 #endif
 }
 
+/* the release's page in the browser; a launcher nobody sees prints the address instead */
+void download_open(State &S, const std::string &version)
+{
+    const std::string url = updates_page(version);
+    if (updates_nobody_there()) {
+        printf("[launcher] download page %s\n", url.c_str());
+        fflush(stdout);
+    } else if (SDL_OpenURL(url.c_str()) != 0) S.error = "Your browser did not open. The new version is at " + url;
+}
+
+/* started by RecompLauncher (docs/DEVELOPERS.md there), which keeps its own installs up to date */
+bool their_install(void)
+{
+    const char *r = getenv("RECOMPLAUNCHER");
+    return r && *r;
+}
+
+/* A newer release (updates.cpp): one button left of Quit on every page, names it and opens its page. It ends at END
+   (a cursor position) and begins no further left than FROM, in fewer words where the long form doesn't fit. Returns
+   where it begins; END when there is none */
+float news_button(State &S, const LookPlace *at, float from, float end)
+{
+    const std::string v = updates_newer();
+    if (v.empty()) { S.news_press = false; return end; }
+    const bool theirs = their_install();
+    std::string then = theirs ? "In RecompLauncher" : "Download";
+    const float pad = px(14), y = at ? at->foot_y : ImGui::GetCursorPosY();
+    std::string what, text;
+    float w = 0;
+    for (int form = 0; form < 3; form++) {   /* "Version 1.12.0 is out! Download", "1.12.0 is out! Download", "1.12.0 is out!" */
+        what = (form ? "" : "Version ") + v + " is out!";
+        if (form == 2) then.clear();
+        text = at || then.empty() ? what : what + "  " + then;
+        w = (std::max)(ImGui::CalcTextSize(text.c_str()).x, ImGui::CalcTextSize(then.c_str()).x) + 2 * pad;
+        if (end - w >= from) break;
+    }
+    if (end - w < from) { S.news_press = false; return end; }
+    const float x = end - w;
+    ImGui::SetCursorPos(ImVec2(x, y));
+    ImGui::PushStyleColor(ImGuiCol_Button, hex(at ? L_NEWS : K_NEWS));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hex(at ? L_NEWS_HI : K_NEWS_HI));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, hex(at ? L_NEWS_HI : K_NEWS_HI));
+    ImGui::PushStyleColor(ImGuiCol_Border, C_TITLE);
+    if (ImGui::Button("##news", ImVec2(w, at ? at->foot_h : 0)) || S.news_press) {
+        if (!theirs) download_open(S, v);
+    }
+    S.news_press = false;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(theirs ? "You have version %s. RecompLauncher updates it." : "You have version %s. Opens the new version's page on GitHub.", program_version().c_str());
+    ImGui::PopStyleColor(4);
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float lh = ImGui::GetTextLineHeight();
+    auto line = [&](const std::string &t, float ly, const ImVec4 &c) {
+        dl->AddText(ImVec2(floorf((a.x + b.x - ImGui::CalcTextSize(t.c_str()).x) / 2), floorf(ly)), ImGui::GetColorU32(c), t.c_str());
+    };
+    if (at && !then.empty()) {
+        const float top = (a.y + b.y) / 2 - lh;
+        line(what, top + px(1), C_TITLE);
+        line(then, top + lh - px(1), hex(0xffffff));
+    } else line(text, (a.y + b.y - lh) / 2, hex(0xffffff));
+    S.news = what + (then.empty() ? "" : " " + then);
+    return x;
+}
+
 /* `at`: the look's places for it */
 void footer(State &S, const LookPlace *at = nullptr)
 {
@@ -1601,11 +1698,6 @@ void footer(State &S, const LookPlace *at = nullptr)
         }
         ImGui::Separator();
     }
-    ImGui::AlignTextToFramePadding();
-    ImGui::Checkbox("Show this launcher when the game starts", &S.show);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(ANDROID_UI ? "Off: the game starts straight away with these settings. Its menu (Back or Select) opens this again."
-                                     : "Off: the game starts straight away with these settings. Start it with --launcher to see this again.");
     bool code = S.tab == TAB_ONLINE && S.connection == CONN_CODE;
     RoomHostStatus hs = {};
     if (S.room) room_host_status(S.room, &hs);
@@ -1613,17 +1705,39 @@ void footer(State &S, const LookPlace *at = nullptr)
                       : S.mode == 0 ? (!code ? "HOST GAME" : S.room ? "START NOW" : "GET A CODE")
                                     : "JOIN GAME";
     float bw = px(190);
-    float qw = px(110), bh = 0, big = 3;   /* the letters' size on the look's button */
+    float qw = at ? px(S.room ? 130.f : 104.f) : px(110), bh = 0, big = 3;   /* the letters' size on the look's button */
+    ImGui::AlignTextToFramePadding();
+    const char *const starts = "Show this launcher when the game starts";
+    const std::string news = updates_newer();
+    const float news_w = news.empty() ? 0 : ImGui::CalcTextSize((news + " is out!").c_str()).x + px(28 + 24);   /* news_button's least, and its gaps */
+    /* a small window: the new release's button takes the place of some of the check box's words */
+    const bool brief = at && news_w > 0 && ImGui::GetCursorPosX() + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(starts).x +
+                                                   news_w + qw + px(12) + (std::max)(px(200), look_text_w(label, 2, g_s) + px(32)) > at->foot_r;
+    ImGui::Checkbox((std::string(brief ? "Show at start" : starts) + "###show").c_str(), &S.show);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(ANDROID_UI ? "Off: the game starts straight away with these settings. Its menu (Back or Select) opens this again."
+                                     : "Off: the game starts straight away with these settings. Start it with --launcher to see this again.");
+    const float words = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;   /* the check box's end */
     if (at) {
-        qw = px(S.room ? 130.f : 104.f);
-        const float room = at->foot_r - (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x) - qw - px(28);   /* beside the check box's words */
+        const float room = at->foot_r - words - qw - px(28) - news_w;   /* beside the check box's words and news_button */
         if (look_text_w(label, big, g_s) + px(32) > room) big = 2;
         bw = (std::max)(px(200), look_text_w(label, big, g_s) + px(32));
         bh = at->foot_h;
-        ImGui::SameLine(0, px(18));
-        if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(version_text().c_str()).x < at->foot_r - bw - qw - px(24)) ImGui::TextColored(C_DIM, "%s", version_text().c_str());
-        ImGui::SetCursorPos(ImVec2(at->foot_r - bw - qw - px(12), at->foot_y));
-    } else ImGui::SameLine(ImGui::GetWindowWidth() - bw - px(110 + 18 + 10));
+        const float quit = at->foot_r - bw - qw - px(12), y = ImGui::GetItemRectMin().y - ImGui::GetWindowPos().y;
+        const float left = news_button(S, at, words + px(12), quit - px(12));
+        if (words + px(18) + ImGui::CalcTextSize(version_text().c_str()).x < left - px(12)) {
+            ImGui::SetCursorPos(ImVec2(words + px(18), y));
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(C_DIM, "%s", version_text().c_str());
+        }
+        ImGui::SetCursorPos(ImVec2(quit, at->foot_y));
+    } else {
+        const float quit = ImGui::GetWindowWidth() - bw - px(110 + 18 + 10);
+        ImGui::SameLine(quit);
+        const float y = ImGui::GetCursorPosY();
+        news_button(S, nullptr, words + px(10), quit - px(10));
+        ImGui::SetCursorPos(ImVec2(quit, y));
+    }
     if (S.room || S.join) {
         if (ImGui::Button(S.room ? "Stop hosting" : "Cancel", ImVec2(qw, bh))) S.press = PRESS_CANCEL;
     } else if (ImGui::Button("Quit", ImVec2(qw, bh))) S.press = PRESS_QUIT;
@@ -1794,6 +1908,7 @@ void frame_look(State &S)
 
 void frame(State &S)
 {
+    S.news.clear();
     if (look_on()) { frame_look(S); return; }
     ImGuiViewport *vp = ImGui::GetMainViewport();
     ImVec2 size = vp->Size;
@@ -1854,6 +1969,7 @@ void load(State &S, const std::string &rom)
     check_rom(S);
     S.show = options_ini_get("launcher", "show", "1") != "0";
     touch_load();
+    updates_load();
     S.mode = options_ini_get("netplay", "mode", "host") == "join";
     S.host_players = atoi(options_ini_get("netplay", "players", "2").c_str());
     if (S.host_players < 2 || S.host_players > 4) S.host_players = 2;
@@ -2033,6 +2149,7 @@ bool test_reached(State &S, const std::string &what)
     if (what == "seated") return S.join && js.state == RoomJoinStatus::SEATED;
     if (what == "error") return !S.error.empty();
     if (what == "idle") return !S.room && !S.join;
+    if (what == "updates") return updates_answered();
     if (what == "signed") { ra_poll(S); return !S.ra_job; }   /* a sign-in answered */
     return true;
 }
@@ -2116,8 +2233,12 @@ void test_command(State &S, const std::string &line, std::string *shot)
     } else if (cmd == "rom") { snprintf(S.rom, sizeof S.rom, "%s", arg.c_str()); check_rom(S); }
     else if (cmd == "show") S.show = a1 != "0";
     else if (cmd == "size") { S.size_w = atoi(a1.c_str()); S.size_h = atoi(a2.c_str()); }
-    else if (cmd == "focus") S.focus = a1;
+    else if (cmd == "focus") { S.focus = a1; S.scroll_to = a1; }
     else if (cmd == "shot") *shot = arg;
+    else if (cmd == "updates") updates_set_on(a1 != "0");
+    else if (cmd == "updates_age") updates_age(atoi(a1.c_str()));
+    else if (cmd == "news") fprintf(stderr, "[launcher] test: the notice: %s\n", S.news.empty() ? "none" : S.news.c_str());
+    else if (cmd == "press" && a1 == "download") S.news_press = true;
     else if (cmd == "report") S.report_press = true;   /* the button, on the Play page */
     else if (cmd == "how") S.fake_how = a1;   /* screenshots: the router's answer as shown */
     else if (cmd == "code-to" && S.room) {   /* the host's code, for a joiner's script */
@@ -2340,6 +2461,7 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
     while (!done) {
         SDL_Event e;
         controls_poll();   /* keys Steam types for a controller's buttons: one press, one step */
+        updates_poll();
         while (SDL_PollEvent(&e)) {
             controls_event(e);   /* controllers plugged in and out */
             if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE)) S.press = PRESS_QUIT;
@@ -2433,6 +2555,7 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
     touch_draw_reset();
     SDL_DestroyRenderer(r);
     SDL_DestroyWindow(win);
+    if (!go) updates_close();   /* the program ends */
     /* the game starts its SDL afresh, in this thread's own DPI mode */
     SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS);
 #ifdef _WIN32

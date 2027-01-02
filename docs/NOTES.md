@@ -4363,3 +4363,28 @@ Rules for what comes next:
 
 Check: `uv run tools/launcher_check.py OUT`, its case "the look" (a checksum of every unpacked picture, each page, two other window sizes, and
 the plain theme with no ROM, a wrong one, and a wrong one after the right one). A test script's `size W H` sets the window.
+
+## A new release, said in the launcher (2027-01-02)
+
+When a newer release is out, a button left of Quit on every page says "Version 1.12.0 is out! Download" and opens that release's page in the
+browser. Nothing is downloaded by the program. `platform/native/updates.cpp` asks and remembers; `news_button()` in launcher.cpp draws.
+
+- **When it asks** GitHub's API (`releases/latest` of the public repo: never a draft or a prerelease): at every start, but not within 10 minutes
+  of the last answer, and every hour while the launcher is open. After a 403 or 429 it waits an hour (GitHub allows an address 60 questions an
+  hour). Without a connection nothing is kept and the next start asks. What was learned last shows at once.
+- **What it sends**: the program's name and version as the User-Agent, nothing else.
+- **Who doesn't ask**: a build without a release's number in build.txt (or the app's version), a launcher a script drives or started
+  (`updates_nobody_there()`: `XMEN2_LAUNCHER_TEST`, `XMEN2_NO_MESSAGEBOX`, `GENESIS_NO_LAUNCHER` or SDL's dummy video; unless `XMEN2_UPDATE_URL`
+  names a test server), a start without the launcher, and the game itself.
+- **Off**: "Check for new versions" on the Options page, kept at once. xmen2.ini `[updates]`: `check`, `latest`, `not_before` (seconds since 1970).
+- Started by RecompLauncher (`RECOMPLAUNCHER` is set), which updates its own installs, the button says "In RecompLauncher" and opens nothing.
+- Numbers are compared part by part (1.12.0 is over 1.9.0; 1.9 is 1.9.0). A tag that isn't `v` and such a number is ignored, so **releases keep
+  the tag's form `v1.12.0`**.
+- The button never runs into the check box's words: fewer words in a small window, and PLAY's lettering a size smaller.
+  Where even that doesn't fit (the game's look under about 980 wide), the check box says "Show at start" while the button is there.
+- Check: `uv run tools/launcher_check.py OUT --only-updates` (28 s; a server on this machine in GitHub's place; also part of the whole check).
+  20 of 20 cases on Windows and on Linux, where a proxy trap would show a request to anyone else. Controls: a build without the notice fails it,
+  and so did each of seven planted faults: numbers compared as text, no 10 minutes, 6 hours or 30 minutes for the hour, asking while off or from
+  a script, and no room made in a small window. Compiled for Android, not run there.
+- A headless launcher can't show that a player's own asks (it counts as nobody there); the one question to GitHub itself was asked with
+  `XMEN2_UPDATE_URL`: 1.11.0 over 1.9.0.

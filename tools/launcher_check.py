@@ -4,7 +4,7 @@ runner into its own folder (so its xmen2.ini is the case's), drives the launcher
 prints the plan instead of playing) and what it writes to xmen2.ini. Screenshots of its pages land in
 OUT/shots for a person to look at.
 
-    uv run tools/launcher_check.py OUT [--exe build/Release/XMen2Native.exe]
+    uv run tools/launcher_check.py OUT [--exe build/Release/XMen2Native.exe] [--only-updates]
 
 Cases: play (options set, saved, the plan's options), host 4 (hub, seat 0, players=4 set), join (lan, the
 default port added to the address, seat 1's port), a wrong ROM (PLAY refused, nothing written), show=0 then
@@ -12,17 +12,23 @@ a start without the launcher (the game runs from [rom], no launcher), and --laun
 the Controls page (a virtual controller's input caught, keyboard layouts, [playerN] written and read back; a key
 typed with a controller's button left to the button),
 the pad selftest (controllers' slots and bindings), join codes, and RecompLauncher's start (its [rom] path,
-the program started bare), and the look (launcher_look.cpp): the game's own art with the right ROM only.
+the program started bare), and the look (launcher_look.cpp): the game's own art with the right ROM only, and a new release (updates.cpp;
+--only-updates runs this alone, ~25 s), with a server of the check's own in GitHub's place: a newer, an equal and an
+older one, answers that are none, no network, a refusal; the button on every page and at every size, and its page; no
+second look within 10 minutes of a start, one after an hour in an open launcher; off; a dev build; a scripted
+launcher asks nobody.
 """
 from __future__ import annotations
 
 import argparse
+import http.server
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -90,10 +96,189 @@ def finish_case(p: subprocess.Popen, d: Path, timeout: int = 90):
     return r, plan, ini
 
 
+class GitHub:
+    """A server on this machine that answers as GitHub's API does, and keeps who asked"""
+
+    def __init__(self):
+        self.asked: list[tuple[str, str]] = []
+        self.status, self.tag, self.body = 200, "v1.9.0", None
+        me = self
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                me.asked.append((self.path, self.headers.get("User-Agent", "")))
+                # the release's own notes quote the field with another number
+                said = me.body if me.body is not None else json.dumps(
+                    {"url": "x", "name": "9.9.9", "body": 'notes: "tag_name":"v9.9.9"', "tag_name": me.tag})
+                self.send_response(me.status)
+                self.send_header("Content-Length", str(len(said)))
+                self.end_headers()
+                self.wfile.write(said.encode())
+
+            def do_CONNECT(self):  # noqa: N802
+                me.asked.append((self.path, "CONNECT"))
+                self.send_error(502)
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        self.at = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+
+def updates(exe: Path, d: Path, shots: Path, rom: str) -> tuple[bool, str]:
+    """a newer release, named on every page (updates.cpp); the program is the version the case says (build.txt)"""
+    hub, page, bad = GitHub(), "https://github.com/crabsmack/xmen2-pc/releases/tag/v", []
+    url = {"XMEN2_UPDATE_URL": hub.at + "/latest"}
+    d.mkdir(parents=True)
+    local, ini = d / exe.name, d / "xmen2.ini"
+    for f in (exe, *exe.parent.glob("*.dll")):
+        shutil.copy2(f, d / f.name)
+    # every web request goes through here where the system's client reads these (Linux): one to GitHub itself would be seen
+    base = {**os.environ, "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy", "XMEN2_LAUNCHER_DRYRUN": "1", **NO_ROUTER,
+            "XMEN2_LAUNCHER_TEST": str(d / "script.txt"), "https_proxy": hub.at, "HTTPS_PROXY": hub.at, "no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}
+    for k in ("RECOMPLAUNCHER", "XMEN2_UPDATE_URL"):
+        base.pop(k, None)
+
+    def want(what: str, got, wanted) -> None:
+        if got != wanted:
+            bad.append(f"{what}: {got!r}, not {wanted!r}")
+
+    def version(v: str | None) -> None:
+        (d / "build.txt").unlink(missing_ok=True)
+        if v is not None:
+            (d / "build.txt").write_text(f"{v} (abcdef0)\n")
+
+    def start(script: list[str], **env: str) -> subprocess.CompletedProcess:
+        (d / "script.txt").write_text("\n".join([*script, "press quit"]) + "\n")
+        return subprocess.run([str(local)], capture_output=True, text=True, env={**base, **env}, timeout=60, cwd=d)
+
+    def notices(r) -> list[str]:
+        return re.findall(r"^\[launcher\] test: the notice: (.*?)\r?$", r.stderr, re.M)
+
+    def go(what: str, script: list[str], says: list[str], asks: int, fresh: bool = True, **env: str) -> subprocess.CompletedProcess:
+        """a start: what the notice says at each `news`, and how often the server was asked"""
+        if fresh:
+            ini.unlink(missing_ok=True)
+        n = len(hub.asked)
+        r = start(script, **env)
+        want(f"{what}: the notice", notices(r), says)
+        want(f"{what}: asked", len(hub.asked) - n, asks)
+        want(f"{what}: exit", r.returncode, 0)
+        if other := re.search(r"^\[launcher\] test: (?!the notice).*$", r.stderr, re.M):
+            bad.append(f"{what}: {other[0]}")
+        return r
+
+    def text() -> str:
+        return ini.read_text() if ini.exists() else ""
+
+    def kept(what: str, **wanted: str) -> int:
+        """[updates] as kept, and how long until the next look"""
+        sec = re.search(r"^\[updates\]\n((?:(?!\[).*\n)*)", text(), re.M)
+        got = dict(re.findall(r"^(\w+) = (.*)$", sec[1] if sec else "", re.M))
+        left = int(got.pop("not_before", 0)) - int(time.time())
+        want(f"{what}: [updates]", got, wanted)
+        return left
+
+    look, tell = ["wait updates", "wait sleep 0.1", "news"], ["wait sleep 0.3", "news"]
+    out, later = "Version 1.12.0 is out! Download", "Version 1.13.0 is out! Download"
+    version("v1.9.0")
+    # newer, equal, older, and what is no release's number
+    hub.tag = "v1.12.0"
+    r = go("newer", [*look, "press download", "wait sleep 0.1"], [out], 1, **url)
+    want("who asks", hub.asked[-1:], [("/latest", "xmen2-pc/1.9.0")])
+    want("its page", re.findall(r"^\[launcher\] download page (.*?)\r?$", r.stdout, re.M), [page + "1.12.0"])
+    if not 590 <= (left := kept("newer", check="1", latest="1.12.0")) <= 600:
+        bad.append(f"newer: the next look in {left} s, not 600")
+    for tag, says in (("v1.9.0", "none"), ("v1.8.0", "none"), ("v1.9", "none"), ("v1.9.1", "Version 1.9.1 is out! Download"),
+                      ("v2.0.0", "Version 2.0.0 is out! Download"), ("nightly", "none"), ("v2", "none"), ("", "none")):
+        hub.tag = tag
+        go(f"tag {tag!r}", look, [says], 1, **url)
+    hub.tag = "v1.12.0"
+    for body in ("", "{}", "<html>", '{"tag_name": null, "name": "v9.9.9"}', '{"tag_name": "v9'):
+        hub.body = body
+        go(f"the answer {body!r}", look, ["none"], 1, **url)
+    hub.body = None
+    # 10 minutes: what was learned shows at once, and nobody is asked again until they are over
+    go("learned", look, [out], 1, **url)
+    hub.tag = "v1.13.0"
+    go("a second start", tell, [out], 0, fresh=False, **url)
+    had = text()
+    for ago, asks in ((590, 0), (610, 1)):   # as if the first start had been that long ago
+        ini.write_text(re.sub(r"not_before = (\d+)", lambda m, ago=ago: f"not_before = {int(m[1]) - ago}", had))
+        go(f"a start {ago} s later", tell, [later if asks else out], asks, fresh=False, **url)
+    ini.write_text("[updates]\nnot_before = 99999999999\n")
+    go("a clock set back", tell, [later], 1, fresh=False, **url)
+    # an open launcher: after an hour, not before
+    hub.tag = "v1.9.0"
+    go("open for 50 minutes", [*look, "updates_age 3000", *tell], ["none"] * 2, 1, **url)
+    go("open for an hour", [*look, "updates_age 3601", *tell, "updates_age 3601", *tell], ["none"] * 3, 3, **url)
+    # no network: nothing said, nothing kept, and the next start asks; a refusal is left alone for an hour
+    r = go("no network", look, ["none"], 0, XMEN2_UPDATE_URL="http://127.0.0.1:1/latest")
+    want("no network: xmen2.ini", text(), "")
+    want("no network: tried", "updates: asking http://127.0.0.1:1/latest" in r.stderr and "isn't known" in r.stderr, True)
+    for status, least in ((403, 3590), (429, 3590), (500, 590)):
+        hub.status = status
+        go(f"HTTP {status}", look, ["none"], 1, **url)
+        if not least <= (left := kept(f"HTTP {status}", check="1")) <= least + 10:
+            bad.append(f"HTTP {status}: the next look in {left} s")
+        go(f"HTTP {status}, the next start", tell, ["none"], 0, fresh=False, **url)
+    hub.status = 200
+    # off: gone at once, kept though only Quit follows; nobody is asked, and on again it asks
+    hub.tag = "v1.12.0"
+    go("turned off", [*look, "updates 0", *tell], [out, "none"], 1, **url)
+    if kept("turned off", check="0", latest="1.12.0") < 590:
+        bad.append("turned off: the time was lost")
+    ini.write_text("[options]\nlives = inf\n\n[updates]\ncheck = 0\nlatest = 1.12.0\n")
+    go("off", ["wait sleep 0.5", "news", "updates_age 3601", *tell], ["none"] * 2, 0, fresh=False, **url)
+    go("on again", ["updates 1", *tell], [out], 1, fresh=False, **url)
+    want("the rest of xmen2.ini", "[options]\nlives = inf\n" in text(), True)
+    # nobody to compare with, or nobody there
+    for v in (None, "dev", "1a925e9d"):
+        version(v)
+        go(f"build {v}", tell, ["none"], 0, **url)
+        want(f"build {v}: xmen2.ini", text(), "")
+    version("v1.9.0")
+    r = go("a scripted launcher", ["wait sleep 1", "news"], ["none"], 0)
+    want("a scripted launcher: asking", "updates: asking" in r.stderr, False)
+    if sys.platform != "win32":   # the control: that way a request is seen
+        go("through the proxy", look, ["none"], 1, XMEN2_UPDATE_URL="https://api.github.example/latest")
+    # every page, the smallest window too, in both themes: it is there
+    tabs = ("play", "online", "options", "controls", "achievements")
+    for theme, first in (("plain", []), ("look", [f"rom {rom}"])):
+        ini.unlink(missing_ok=True)
+        every = [s for size in ("1100 760", "1000 700", "900 620") for t in tabs
+                 for s in (f"size {size}", f"tab {t}", "wait sleep 0.05", "news", f"shot {shots / f'news_{t}-{size.split()[0]}-{theme}.bmp'}")]
+        got = notices(start([*first, "focus check_updates", *look, *every], **url))
+        want(f"each page, {theme}", (len(got), [g for g in got if "1.12.0 is out!" not in g]), (16, []))
+    # the least room: the smallest window while a room is open ("Stop hosting"), by itself and under RecompLauncher
+    for theirs in ("", "1"):
+        r = start([f"rom {rom}", "size 900 620", *look, "tab online", "wait sleep 0.1", "news", "press host", "wait open", "wait sleep 0.1", "news",
+                   f"shot {shots / f'news_hosting{theirs}.bmp'}", "press cancel", "wait idle"], **url, **({"RECOMPLAUNCHER": theirs} if theirs else {}))
+        want(f"hosting{theirs}", (len(got := notices(r)), [g for g in got if "1.12.0 is out!" not in g]), (3, []))
+    r = go("RecompLauncher's", [*look, "press download", "wait sleep 0.1"], ["1.12.0 is out! In RecompLauncher"], 1, RECOMPLAUNCHER="1", **url)
+    want("RecompLauncher's: no page", "download page" in r.stdout, False)
+    return not bad, "\n".join(bad) or (
+        f"1.12.0 over 1.9.0 named with its page on {len(tabs)} pages, three sizes and both themes; equal, older and odd answers, no network and refusals say "
+        f"nothing; 10 minutes, an hour, off, dev builds and a scripted launcher: {len(hub.asked)} requests, each expected")
+
+
+def pictures(shots: Path) -> None:
+    for f in shots.glob("*.bmp"):
+        try:
+            from PIL import Image
+            Image.open(f).save(f.with_suffix(".png"))
+            f.unlink()
+        except ImportError:
+            break
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--exe", default=str(common.BUILD / "Release" / EXE_NAME))
+    ap.add_argument("--only-updates", action="store_true")
     a = ap.parse_args()
     common.ensure_rom()
     exe = Path(a.exe).resolve()
@@ -111,6 +296,12 @@ def main() -> int:
         print(f"{'PASS' if ok else 'FAIL'}  {name}: {why}")
         if not ok:
             fails.append(name)
+
+    check("a new release", *updates(exe, out / "updates", shots, rom))
+    if a.only_updates:
+        pictures(shots)
+        print(f"{checks[0] - len(fails)}/{checks[0]} pass; screenshots in {shots}")
+        return 1 if fails else 0
 
     # 1. play: no ROM known -> chosen; options set; the plan and the file
     r, plan, ini = run_case(exe, out / "play", f"""shot {shots / '1_no_rom.bmp'}
@@ -428,13 +619,7 @@ press quit
     check("code hand-off: the games connect", all(sealed.values()), f"sealed {sealed}"
           + ("" if all(sealed.values()) else f"\nhost: {logs['host'][-400:]}\njoin: {logs['join'][-400:]}"))
 
-    for f in shots.glob("*.bmp"):
-        try:
-            from PIL import Image
-            Image.open(f).save(f.with_suffix(".png"))
-            f.unlink()
-        except ImportError:
-            break
+    pictures(shots)
     print(f"{checks[0] - len(fails)}/{checks[0]} pass; screenshots in {shots}")
     return 1 if fails else 0
 
