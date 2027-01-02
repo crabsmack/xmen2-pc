@@ -305,6 +305,7 @@ LookPlace look_backdrop(float scale, ImVec2 size, bool, float tabs_w)
     o.page_size = ImVec2(x1 - px(20) - o.page.x, o.foot_y - px(8) - o.page.y);
     o.left = ImVec2(55 * s + px(2), (197 + ey) * s + px(1));
     o.right = ImVec2((190 + ex / 2) * s, o.left.y);
+    o.small = std::min(2.0f, floorf(1.5f * s) / scale);   /* those screens are 12 of the console's pixels high, a letter is 8 */
     const float lw = px(86), lh = lw * g_logo.h / g_logo.w, lx = floorf(x1 - px(12) - lw), ly = floorf(y0 + px(3));
     if (o.tabs.x + tabs_w + px(6) < lx)
         if (ImTextureID t = texture(g_logo)) {

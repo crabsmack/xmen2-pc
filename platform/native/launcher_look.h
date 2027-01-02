@@ -28,6 +28,7 @@ struct LookPlace {
     ImVec2 page, page_size;
     float foot_l, foot_r, foot_y, foot_h;   /* the check box's left, PLAY's right, the buttons' top and height */
     ImVec2 left, right;     /* the text on the console's two small screens */
+    float small;            /* and its size (look_text's) */
 };
 
 /* the backdrop, drawn into the current window before anything else; `scale` is the display's */

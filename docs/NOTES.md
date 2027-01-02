@@ -4352,6 +4352,9 @@ Rules for what comes next:
   Any failure (`Bytes::bad`, a size that isn't the one known) means the plain theme, never half a look.
 - The game's pixels are always a whole number of screen pixels (`whole()`): at 125% or 175% the art gets a little smaller, never uneven.
   So positions follow the art's real size, not the other way round.
+- The launcher's size follows the desktop's scaling: on Windows the display's, on Linux the X resource `Xft.dpi` (`desktop_scale()`; SDL's own number
+  is the panel's physical one). It is held to what leaves room for 900x500 of the layout, and the window to the usable screen, so a high setting on a
+  small screen neither overflows nor crams a page. `XMEN2_LAUNCHER_SCALE` overrides both.
 - A new heading goes through `heading()`, never `ImGui::SeparatorText`; a new colour is a `K_`/`C_` one set in `colours()` for both themes.
   The lettering has capitals, digits and a few signs: `heading()` turns "Host (you are player 1)" into "HOST: YOU ARE PLAYER 1".
 - The tabs' order is `enum Tab`'s, with `k_tabs` beside it; Online is second (the user's ruling).

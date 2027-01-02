@@ -71,6 +71,7 @@
 #include <iphlpapi.h>
 #else
 #include <arpa/inet.h>
+#include <dlfcn.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -104,8 +105,30 @@ const bool ANDROID_UI = true;    /* no keyboard's F keys, no files to browse to;
 const bool ANDROID_UI = false;
 #endif
 
-float g_s = 1;   /* the display's scale (DPI / 96 on Windows; XMEN2_LAUNCHER_SCALE overrides): every size below */
+float g_s = 1;   /* the display's scale (DPI / 96 on Windows, the desktop's Xft.dpi on Linux; XMEN2_LAUNCHER_SCALE overrides): every size below */
 float px(float v) { return v * g_s; }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+/* the desktop's scale under X11: the text size it asks programs for (Xft.dpi, 96 = 100%), 0 when it names none.
+   SDL_GetDisplayDPI is the panel's own pixels an inch there, whatever the user chose. */
+float desktop_scale(void)
+{
+    const char *drv = SDL_GetCurrentVideoDriver();
+    void *lib = drv && !strcmp(drv, "x11") ? dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL) : nullptr;   /* SDL has it loaded */
+    if (!lib) return 0;
+    auto x_open = (void *(*)(const char *))dlsym(lib, "XOpenDisplay");
+    auto x_res = (char *(*)(void *))dlsym(lib, "XResourceManagerString");
+    auto x_close = (int (*)(void *))dlsym(lib, "XCloseDisplay");
+    float s = 0;
+    if (void *d = x_open && x_res && x_close ? x_open(nullptr) : nullptr) {
+        for (const char *l = x_res(d); l && *l; l = strchr(l, '\n'), l = l ? l + 1 : nullptr)
+            if (!strncmp(l, "Xft.dpi:", 8)) s = (float)atof(l + 8) / 96;
+        x_close(d);
+    }
+    dlclose(lib);
+    return s;
+}
+#endif
 
 const char *const k_groups[] = {"Picture", "Sound", "Gameplay", "Cheats", "Other"};
 
@@ -1754,8 +1777,8 @@ void frame_look(State &S)
         const char *l = S.room ? "HOSTING" : S.join ? "JOINING" : "ROM OK";
         const char *r = controls_player_pad(0) ? "P1 CONTROLLER" : touch_shown() ? "P1 TOUCH" : controls_keyboard_layout(0) == KEYS_NONE ? "P1 NO CONTROLS" : "P1 KEYBOARD";
         const ImU32 green = ImGui::GetColorU32(hex(0x00c800));
-        look_text(ImGui::GetWindowDrawList(), at.left, l, 2, g_s, green);
-        look_text(ImGui::GetWindowDrawList(), at.right, r, 2, g_s, green);
+        look_text(ImGui::GetWindowDrawList(), at.left, l, at.small, g_s, green);
+        look_text(ImGui::GetWindowDrawList(), at.right, r, at.small, g_s, green);
     }
     ImVec2 size = at.page_size;
     if (footer_error(S)) size.y -= px(30);
@@ -2250,10 +2273,15 @@ bool launcher_run(const std::string &rom, LaunchPlan *plan)
     SDL_DisplayMode dm;
     if (SDL_GetDesktopDisplayMode(0, &dm) == 0) { g_disp_w = dm.w; g_disp_h = dm.h; g_disp_hz = dm.refresh_rate; }
     if (g_disp_w > 0 && g_disp_h > 0) options_settle_old_gameplay(g_disp_w * 2 > g_disp_h * 3);
-    float ddpi = 0;
 #ifdef _WIN32
+    float ddpi = 0;
     if (prev_ctx && SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 && ddpi > 0) g_s = ddpi / 96.0f;
+#elif defined(__linux__) && !defined(__ANDROID__)
+    if (script.empty()) g_s = desktop_scale();
 #endif
+    SDL_Rect screen;   /* never so large that a page doesn't fit it: room for 900x500 of the layout */
+    if (script.empty() && SDL_GetDisplayUsableBounds(0, &screen) == 0 && screen.w > 0 && screen.h > 0)
+        g_s = (std::min)(g_s, (std::min)((float)screen.w / 920, (float)screen.h / 550));
     if (const char *sc = getenv("XMEN2_LAUNCHER_SCALE"); sc && atof(sc) > 0) g_s = (float)atof(sc);
     if (g_s < 1) g_s = 1;
 #ifdef __ANDROID__
